@@ -246,7 +246,6 @@ export const locations = [
     lng: -79.9959,
     photos: [
       pittsburgh('ashwin-boonseek.jpg'),
-      pittsburgh('ashwin-fif-munching.jpg'),
       pittsburgh('beeler-tlee-mirror-dusk-1.jpg'),
       pittsburgh('beeler-tlee-mirror-dusk-2.jpg'),
       pittsburgh('bhav-crossing-beeler-1.jpg'),
