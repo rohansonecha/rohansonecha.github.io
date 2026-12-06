@@ -21,15 +21,81 @@ function focusables() {
   return [...overlay.querySelectorAll('button:not(:disabled)')];
 }
 
+// Resized WebP copies written by regen-variants.py (keep in sync with its SIZES).
+const VARIANT_SIZES = [1000, 2000];
+// Mirror the limits on the photo in styles.css:
+// .lightbox-content max-width 80vw, .lightbox-image max-height 75vh.
+const MAX_W_VW = 0.8;
+const MAX_H_VH = 0.75;
+
+let dims = {}; // "images/<place>/<name>.jpg" -> [width, height], from images-variants.json
+let webp = false; // true once this browser has decoded a WebP
+let preloads = []; // neighbour Image objects, kept so their loads are not dropped
+
+fetch('images-variants.json')
+  .then((r) => (r.ok ? r.json() : {}))
+  .then((d) => { dims = d; })
+  .catch(() => {});
+
+const probe = new Image();
+probe.onload = () => { webp = probe.width > 0 && probe.height > 0; };
+probe.src = 'data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA';
+
+function variantPath(path, size) {
+  return path.replace(/^images\//, 'images-sized/').replace(/\.jpe?g$/i, `-${size}.webp`);
+}
+
+// srcset and sizes for one photo, or null to show the original JPEG.
+function sources(path) {
+  const d = dims[path];
+  if (!webp || !d) return null;
+  const [w, h] = d;
+  const long = Math.max(w, h);
+  const seen = new Set();
+  const srcset = [];
+  for (const size of VARIANT_SIZES) {
+    const width = Math.round(w * Math.min(1, size / long));
+    if (seen.has(width)) continue;
+    seen.add(width);
+    srcset.push(`${variantPath(path, size)} ${width}w`);
+  }
+  const cssWidth = Math.min(window.innerWidth * MAX_W_VW, window.innerHeight * MAX_H_VH * (w / h));
+  return { srcset: srcset.join(', '), sizes: `${Math.ceil(cssWidth)}px` };
+}
+
+function setImage(img, path) {
+  const s = sources(path);
+  if (s) {
+    img.sizes = s.sizes;
+    img.srcset = s.srcset;
+  } else {
+    img.removeAttribute('srcset');
+    img.removeAttribute('sizes');
+  }
+  img.src = path;
+}
+
+function preloadNeighbours() {
+  const photos = location.photos;
+  preloads = [index - 1, index + 1]
+    .filter((i) => i >= 0 && i < photos.length)
+    .map((i) => {
+      const img = new Image();
+      setImage(img, photos[i]);
+      return img;
+    });
+}
+
 function render() {
   if (!location) return;
   const photos = location.photos;
-  imgEl.src = photos[index];
+  setImage(imgEl, photos[index]);
   imgEl.alt = altFromPath(photos[index]);
   titleEl.textContent = location.name;
   counterEl.textContent = `${index + 1} / ${photos.length}`;
   prevBtn.disabled = index === 0;
   nextBtn.disabled = index === photos.length - 1;
+  preloadNeighbours();
 }
 
 export function open(loc) {
@@ -59,8 +125,11 @@ export function close() {
   }
   returnFocusEl = null;
   document.removeEventListener('keydown', onKey);
+  imgEl.removeAttribute('srcset');
+  imgEl.removeAttribute('sizes');
   imgEl.src = '';
   imgEl.alt = '';
+  preloads = [];
   location = null;
 }
 
