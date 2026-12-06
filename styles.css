@@ -259,7 +259,7 @@ body.globe-page {
   min-width: 8rem;
   margin-top: 0.25rem;
   background: var(--bg);
-  font-family: "EB Garamond", "Palatino Linotype", Palatino, Georgia, serif;
+  font-family: "Cormorant Garamond", Georgia, serif;
   font-size: 1.125rem;
 }
 
@@ -303,7 +303,7 @@ body.blog-page header {
 .page {
   max-width: 44rem;
   padding: 2.5rem 2rem 4rem;
-  font-family: "EB Garamond", "Palatino Linotype", Palatino, Georgia, serif;
+  font-family: "Cormorant Garamond", Georgia, serif;
 }
 
 .page-title {
@@ -324,9 +324,24 @@ body.blog-page header {
 }
 
 .post-link {
-  display: block;
+  display: grid;
+  gap: 1rem;
   color: var(--fg);
   text-decoration: none;
+}
+
+.post-cover {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+@media (min-width: 640px) {
+  .post-link {
+    grid-template-columns: 18rem 1fr;
+    gap: 1.5rem;
+    align-items: center;
+  }
 }
 
 .post-title {
