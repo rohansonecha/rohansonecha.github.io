@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Blog · Rohan Sonecha</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=EB+Garamond:wght@400&display=swap">
+  <link rel="stylesheet" href="styles.css">
+  <script src="menu.js" defer></script>
+</head>
+<body class="blog-page">
+  <header>
+    <div class="site-nav">
+      <p class="name"><button type="button" class="menu-toggle" aria-expanded="false" aria-controls="site-menu">Rohan Sonecha<svg class="menu-chevron" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2 4.5 L6 8.5 L10 4.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></p>
+      <nav id="site-menu" class="site-menu" aria-label="Site" hidden>
+        <ul>
+          <li><a href="./">Travel</a></li>
+          <li><a href="blog.html" aria-current="page">Blog</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+  <main class="page">
+    <h1 class="page-title">Blog</h1>
+    <!-- Posts, newest first. To add a post: copy one <li class="post"> block,
+         paste it at the top of the list, then change the href, the aria-label
+         and the h2 text. Keep target="_blank" rel="noopener" for external links. -->
+    <ul class="posts">
+      <li class="post">
+        <a class="post-link" href="https://skypilot-live.vercel.app/blog/grace-blackwell-needs-a-new-scheduler" target="_blank" rel="noopener" aria-label="Grace Blackwell needs a new scheduler: 27% more usable GPUs from the same racks (opens in a new tab)">
+          <h2 class="post-title">Grace Blackwell needs a new scheduler: 27% more usable GPUs from the same racks</h2>
+          <span class="post-more">Read post <span aria-hidden="true">→</span></span>
+        </a>
+      </li>
+    </ul>
+  </main>
+</body>
+</html>

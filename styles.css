@@ -15,7 +15,6 @@ body {
   background: var(--bg);
   color: var(--fg);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  overflow: hidden;
 }
 
 header {
@@ -34,8 +33,6 @@ header {
   font-weight: 400;
   margin: 0;
   display: inline-block;
-  pointer-events: auto;
-  cursor: text;
 }
 
 .lightbox {
@@ -143,7 +140,7 @@ header {
   right: 1.5rem;
 }
 
-main {
+.globe-page main {
   position: fixed;
   inset: 0;
 }
@@ -209,4 +206,156 @@ main {
 .places-button:focus-visible {
   outline: 2px solid var(--fg);
   outline-offset: 2px;
+}
+
+/* Globe page: the canvas fills the window, so the page never scrolls. */
+body.globe-page {
+  overflow: hidden;
+}
+
+/* Site menu under the name (menu.js). Closed = [hidden], so it never
+   covers the globe. */
+.site-nav {
+  position: relative;
+  display: inline-block;
+  pointer-events: auto;
+}
+
+.menu-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+
+.menu-chevron {
+  width: 0.5em;
+  height: 0.5em;
+  flex: none;
+  margin-top: 0.1em;
+}
+
+.menu-toggle[aria-expanded="true"] .menu-chevron {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .menu-chevron {
+    transition: transform 0.15s ease;
+  }
+}
+
+.site-menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  min-width: 8rem;
+  margin-top: 0.25rem;
+  background: var(--bg);
+  font-family: "EB Garamond", "Palatino Linotype", Palatino, Georgia, serif;
+  font-size: 1.125rem;
+}
+
+.site-menu[hidden] {
+  display: none;
+}
+
+.site-menu ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.site-menu a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.site-menu a:hover,
+.site-menu a[aria-current="page"] {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1px;
+}
+
+.menu-toggle:focus-visible,
+.site-menu a:focus-visible,
+.post-link:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 4px;
+}
+
+/* Blog page: normal scrolling text page under a static header. */
+body.blog-page header {
+  position: static;
+}
+
+.page {
+  max-width: 44rem;
+  padding: 2.5rem 2rem 4rem;
+  font-family: "EB Garamond", "Palatino Linotype", Palatino, Georgia, serif;
+}
+
+.page-title {
+  font-size: 2.5rem;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  margin: 0 0 2rem;
+}
+
+.posts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.post + .post {
+  margin-top: 2.5rem;
+}
+
+.post-link {
+  display: block;
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.post-title {
+  font-size: 1.5rem;
+  font-weight: 400;
+  line-height: 1.3;
+  margin: 0 0 0.5rem;
+}
+
+.post-link:hover .post-title {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+  text-decoration-thickness: 1px;
+}
+
+.post-more {
+  font-size: 1rem;
+}
+
+@media (max-width: 480px) {
+  .page {
+    padding-top: 1.5rem;
+  }
+
+  .page-title {
+    font-size: 2rem;
+  }
+
+  .post-title {
+    font-size: 1.3rem;
+  }
 }
