@@ -255,7 +255,8 @@ body.globe-page {
 .site-menu {
   position: absolute;
   top: 100%;
-  left: 0;
+  left: -0.75rem;
+  padding: 0.25rem 0.75rem;
   min-width: 8rem;
   margin-top: 0.25rem;
   background: var(--bg);
