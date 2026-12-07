@@ -181,6 +181,15 @@ function onKey(e) {
 prevBtn.addEventListener('click', prev);
 nextBtn.addEventListener('click', next);
 closeBtn.addEventListener('click', close);
+// Close on a backdrop click only when the press also started on the backdrop.
+// On touch, the browser fires a click after pointerup at the same spot; without this
+// check, the tap that opened the lightbox from the globe would land on the new
+// backdrop and close it again at once.
+let pressOnBackdrop = false;
+overlay.addEventListener('pointerdown', (e) => {
+  pressOnBackdrop = e.target === overlay;
+});
 overlay.addEventListener('click', (e) => {
-  if (e.target === overlay) close();
+  if (e.target === overlay && pressOnBackdrop) close();
+  pressOnBackdrop = false;
 });
