@@ -24,8 +24,19 @@ const MAX_Z = 5;
 // of snapping to raw touch deltas. Lower = smoother but laggier.
 const ZOOM_EASE = 0.18;
 const ROT_DAMP = 0.3;
+// prefers-reduced-motion: apply zoom and rotation in the same frame, with no
+// easing or glide afterwards. Input still works; only the animation is removed.
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+let zoomEase = ZOOM_EASE;
+let rotDamp = ROT_DAMP;
+function setMotion() {
+  zoomEase = reducedMotion.matches ? 1 : ZOOM_EASE;
+  rotDamp = reducedMotion.matches ? 1 : ROT_DAMP;
+}
+setMotion();
+reducedMotion.addEventListener('change', setMotion);
 // Hard ceiling on roll speed so a fast twist-flick can't build up into a runaway spin
-// around the view axis. Applied roll per frame is at most MAX_ROLL_VEL * ROT_DAMP.
+// around the view axis. Applied roll per frame is at most MAX_ROLL_VEL * rotDamp.
 const MAX_ROLL_VEL = 0.3;
 
 const RADIUS = 1;
@@ -385,7 +396,7 @@ function tick() {
   // Ease the camera toward the target zoom, keeping the focal point pinned on screen.
   if (Math.abs(targetZ - camera.position.z) > 1e-4) {
     const before = sphereHitDir(zoomFocusX, zoomFocusY);
-    camera.position.z += (targetZ - camera.position.z) * ZOOM_EASE;
+    camera.position.z += (targetZ - camera.position.z) * zoomEase;
     camera.updateMatrixWorld();
     if (before) {
       const after = sphereHitDir(zoomFocusX, zoomFocusY);
@@ -407,13 +418,13 @@ function tick() {
   // Consume a fraction of the pending rotation/roll each frame: smooths noisy touch
   // input and turns leftover motion into a gentle glide instead of a single-frame fling.
   if (Math.abs(yawVel) > 0.01 || Math.abs(pitchVel) > 0.01) {
-    applyRotation(yawVel * ROT_DAMP, pitchVel * ROT_DAMP);
+    applyRotation(yawVel * rotDamp, pitchVel * rotDamp);
   }
-  yawVel *= 1 - ROT_DAMP;
-  pitchVel *= 1 - ROT_DAMP;
+  yawVel *= 1 - rotDamp;
+  pitchVel *= 1 - rotDamp;
   rollVel = THREE.MathUtils.clamp(rollVel, -MAX_ROLL_VEL, MAX_ROLL_VEL);
-  if (Math.abs(rollVel) > 1e-5) applyRoll(rollVel * ROT_DAMP);
-  rollVel *= 1 - ROT_DAMP;
+  if (Math.abs(rollVel) > 1e-5) applyRoll(rollVel * rotDamp);
+  rollVel *= 1 - rotDamp;
 
   renderer.render(scene, camera);
   requestAnimationFrame(tick);
