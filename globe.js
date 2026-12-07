@@ -249,6 +249,12 @@ function sphereHitDir(clientX, clientY) {
 // tap (globe does not move) until it travels more than TAP_MOVE px.
 let press = null;
 let hoveredGroup = null;
+// Last mouse position over the canvas, so hover can follow pins that move under a
+// still mouse (wheel, zoom, glide). hoverStale forces one refresh on the next frame.
+let lastPointerMouse = false;
+let lastMouseX = 0;
+let lastMouseY = 0;
+let hoverStale = false;
 let prevX = 0;
 let prevY = 0;
 
@@ -319,6 +325,7 @@ function clearHover() {
 }
 
 canvas.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'mouse' && e.button !== 0) return; // left button only
   const pinUnder = pinAt(e.clientX, e.clientY, e.pointerType);
   if (!pinUnder && !pointerOnSphere(e.clientX, e.clientY)) return;
   activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -346,6 +353,11 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 
 canvas.addEventListener('pointermove', (e) => {
+  lastPointerMouse = e.pointerType === 'mouse';
+  if (lastPointerMouse) {
+    lastMouseX = e.clientX;
+    lastMouseY = e.clientY;
+  }
   if (activePointers.has(e.pointerId)) {
     activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   }
@@ -409,25 +421,43 @@ function endPress(e, cancelled) {
   if (!press || press.id !== e.pointerId) return;
   const p = press;
   press = null;
-  // A tap: not cancelled, never moved past the slop, short. Pick where it started.
-  if (!cancelled && !p.dragging && performance.now() - p.t0 <= TAP_MAX_MS) {
+  // A tap: not cancelled, never moved past the slop. Pick where it started. Only
+  // touch has a time limit: there a long press is a different gesture, while a slow
+  // mouse or pen click is still a click.
+  const maxMs = p.type === 'touch' ? TAP_MAX_MS : Infinity;
+  let opened = false;
+  if (!cancelled && !p.dragging && performance.now() - p.t0 <= maxMs) {
     const pin = pinAt(p.x0, p.y0, p.type);
-    if (pin) lightbox.open(pin.location);
+    if (pin) {
+      lightbox.open(pin.location);
+      opened = true;
+    }
   }
-  if (e.pointerType === 'mouse') updateHover(e.clientX, e.clientY);
+  // After opening the lightbox, drop the hover: moves over the overlay never reach
+  // the canvas, so the pin would otherwise stay enlarged behind it.
+  if (e.pointerType === 'mouse' && !opened) updateHover(e.clientX, e.clientY);
   else clearHover();
+  if (opened) lastPointerMouse = false; // no hover refresh until the mouse is back
 }
 canvas.addEventListener('pointerup', (e) => endPress(e, false));
 canvas.addEventListener('pointercancel', (e) => endPress(e, true));
 // pointerleave only clears hover; it never ends a press (pointer capture keeps the
 // press on the canvas, and touch fires pointerleave right after pointerup).
 canvas.addEventListener('pointerleave', (e) => {
-  if (e.pointerType === 'mouse' && !press) clearHover();
+  if (e.pointerType === 'mouse' && !press) {
+    clearHover();
+    lastPointerMouse = false;
+  }
+});
+// Coming back onto the canvas (for example after the lightbox closes): refresh hover.
+canvas.addEventListener('pointerenter', () => {
+  hoverStale = true;
 });
 
 canvas.addEventListener(
   'wheel',
   (e) => {
+    hoverStale = true; // the pins move under a still mouse
     if (e.ctrlKey) {
       // Trackpad pinch (and ctrl+scroll) arrive as wheel events — zoom the globe
       // toward the cursor instead of letting the browser page-zoom.
@@ -466,8 +496,10 @@ canvas.addEventListener('gesturechange', (e) => {
 canvas.addEventListener('gestureend', (e) => e.preventDefault());
 
 function tick() {
+  let moving = false;
   // Ease the camera toward the target zoom, keeping the focal point pinned on screen.
   if (Math.abs(targetZ - camera.position.z) > 1e-4) {
+    moving = true;
     const before = sphereHitDir(zoomFocusX, zoomFocusY);
     camera.position.z += (targetZ - camera.position.z) * zoomEase;
     camera.updateMatrixWorld();
@@ -492,12 +524,22 @@ function tick() {
   // input and turns leftover motion into a gentle glide instead of a single-frame fling.
   if (Math.abs(yawVel) > 0.01 || Math.abs(pitchVel) > 0.01) {
     applyRotation(yawVel * rotDamp, pitchVel * rotDamp);
+    moving = true;
   }
   yawVel *= 1 - rotDamp;
   pitchVel *= 1 - rotDamp;
   rollVel = THREE.MathUtils.clamp(rollVel, -MAX_ROLL_VEL, MAX_ROLL_VEL);
-  if (Math.abs(rollVel) > 1e-5) applyRoll(rollVel * rotDamp);
+  if (Math.abs(rollVel) > 1e-5) {
+    applyRoll(rollVel * rotDamp);
+    moving = true;
+  }
   rollVel *= 1 - rotDamp;
+
+  // Keep mouse hover on whatever pin is under the still mouse after the globe moved.
+  if (!press && lastPointerMouse && (hoverStale || moving)) {
+    updateHover(lastMouseX, lastMouseY);
+    hoverStale = false;
+  }
 
   renderer.render(scene, camera);
   requestAnimationFrame(tick);
