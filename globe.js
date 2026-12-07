@@ -46,9 +46,22 @@ scene.add(globe);
 
 const sphere = new THREE.Mesh(
   new THREE.SphereGeometry(RADIUS * 0.99, 96, 96),
-  new THREE.MeshBasicMaterial({ color: 0xffffff }),
+  new THREE.MeshBasicMaterial(),
 );
 globe.add(sphere);
+
+// Coastlines and borders share one material so a theme change recolors every line.
+const lineMaterial = new THREE.LineBasicMaterial();
+
+// Globe colors come from CSS custom properties (styles.css), so the
+// prefers-color-scheme media query is the single source of truth for the theme.
+function applyTheme() {
+  const css = getComputedStyle(document.documentElement);
+  sphere.material.color.set(css.getPropertyValue('--globe-sphere').trim());
+  lineMaterial.color.set(css.getPropertyValue('--globe-line').trim());
+}
+applyTheme();
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
 
 scene.add(new THREE.AmbientLight(0xffffff, 0.55));
 const keyLight = new THREE.DirectionalLight(0xffffff, 0.8);
@@ -80,12 +93,11 @@ function arcPoints(a, b, radius, steps = 6) {
   return out;
 }
 
-async function loadLineFeatures(url, color, radiusOffset) {
+async function loadLineFeatures(url, radiusOffset) {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`fetch failed for ${url}: ${res.status}`);
   const geo = await res.json();
 
-  const material = new THREE.LineBasicMaterial({ color });
   const lineRadius = RADIUS * radiusOffset;
 
   for (const feature of geo.features) {
@@ -100,13 +112,13 @@ async function loadLineFeatures(url, color, radiusOffset) {
         else points.push(...arc.slice(1));
       }
       const geometry = new THREE.BufferGeometry().setFromPoints(points);
-      globe.add(new THREE.Line(geometry, material));
+      globe.add(new THREE.Line(geometry, lineMaterial));
     }
   }
 }
 
-loadLineFeatures(COASTLINE_URL, 0x000000, 1.001).catch((err) => console.error(err));
-loadLineFeatures(BORDERS_URL, 0x000000, 1.001).catch((err) => console.error(err));
+loadLineFeatures(COASTLINE_URL, 1.001).catch((err) => console.error(err));
+loadLineFeatures(BORDERS_URL, 1.001).catch((err) => console.error(err));
 
 const pinObjects = [];
 const pinGroups = [];
