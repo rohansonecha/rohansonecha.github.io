@@ -32,14 +32,25 @@ let dims = {}; // "images/<place>/<name>.jpg" -> [width, height], from images-va
 let webp = false; // true once this browser has decoded a WebP
 let preloads = []; // neighbour Image objects, kept so their loads are not dropped
 
-fetch('images-variants.json')
+const dimsLoaded = fetch('images-variants.json')
   .then((r) => (r.ok ? r.json() : {}))
   .then((d) => { dims = d; })
   .catch(() => {});
 
 const probe = new Image();
-probe.onload = () => { webp = probe.width > 0 && probe.height > 0; };
+const webpChecked = new Promise((resolve) => {
+  probe.onload = () => {
+    webp = probe.width > 0 && probe.height > 0;
+    resolve();
+  };
+  probe.onerror = resolve;
+});
 probe.src = 'data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA';
+
+// If the lightbox opened before these were ready, its preloads were JPEGs:
+// redo them as WebP. The photo on screen stays the JPEG it already loaded.
+const ready = Promise.all([dimsLoaded, webpChecked]);
+ready.then(() => { if (location) preloadNeighbours(); });
 
 function variantPath(path, size) {
   return path.replace(/^images\//, 'images-sized/').replace(/\.jpe?g$/i, `-${size}.webp`);
