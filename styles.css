@@ -86,7 +86,7 @@ header {
 
 .lightbox-counter {
   font-size: 1rem;
-  color: #888;
+  color: #6B6B6B;
 }
 
 .lightbox-prev,
@@ -109,6 +109,15 @@ header {
 .lightbox-next:hover:not(:disabled),
 .lightbox-close:hover {
   opacity: 1;
+}
+
+.lightbox-prev:focus-visible,
+.lightbox-next:focus-visible,
+.lightbox-close:focus-visible {
+  opacity: 1;
+  outline: 2px solid #000;
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 .lightbox-prev:disabled,
