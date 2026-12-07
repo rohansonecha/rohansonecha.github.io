@@ -33,6 +33,7 @@ function render() {
 }
 
 export function open(loc) {
+  if (overlay.classList.contains('open')) { location = loc; index = 0; render(); return; }
   returnFocusEl = document.activeElement;
   location = loc;
   index = 0;
