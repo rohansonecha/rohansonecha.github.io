@@ -120,7 +120,6 @@ async function loadLineFeatures(url, radiusOffset) {
 loadLineFeatures(COASTLINE_URL, 1.001).catch((err) => console.error(err));
 loadLineFeatures(BORDERS_URL, 1.001).catch((err) => console.error(err));
 
-const pinObjects = [];
 const pinGroups = [];
 const HEAD_RADIUS = 0.009;
 const STEM_RADIUS = 0.0015;
@@ -146,7 +145,6 @@ function placePin(lat, lng, headMat, stemMat, location) {
   if (location) {
     stem.userData.location = location;
     head.userData.location = location;
-    pinObjects.push(stem, head);
     pinGroups.push(group);
   }
   globe.add(group);
@@ -186,11 +184,58 @@ function pointerOnSphere(clientX, clientY) {
   return raycaster.intersectObject(sphere).length > 0;
 }
 
-function pinAtClient(clientX, clientY) {
-  setRayFromClient(clientX, clientY);
-  const hits = raycaster.intersectObjects([sphere, ...pinObjects]);
-  if (!hits.length) return null;
-  return pinObjects.includes(hits[0].object) ? hits[0].object : null;
+// Pin picking happens in screen space: project every pin head that faces the camera
+// to CSS pixels and take the nearest one within a tolerance. Raycasting the tiny pin
+// meshes gave a target of a few pixels, far smaller than a fingertip.
+const TAP_MOVE = { mouse: 8, pen: 8, touch: 12 }; // px a press may move and still be a tap
+const TAP_MAX_MS = 600; // a longer press is not a tap
+const HIT_RADIUS = { mouse: 12, pen: 12, touch: 24 }; // px around a pin head that count as on it
+const HOVER_SCALE = 1.4; // hovered pin grows by this much
+const headWorld = new THREE.Vector3();
+const pinNormal = new THREE.Vector3();
+const toCamera = new THREE.Vector3();
+
+// Visible pins with their head position in client (CSS) pixels and head radius in px.
+function visiblePins() {
+  const rect = canvas.getBoundingClientRect();
+  const pxPerUnitAt1 = rect.height / 2 / Math.tan((camera.fov * Math.PI) / 360);
+  const out = [];
+  for (const g of pinGroups) {
+    const head = g.children[1];
+    head.getWorldPosition(headWorld);
+    pinNormal.copy(g.position).applyQuaternion(globe.quaternion).normalize();
+    toCamera.copy(camera.position).sub(headWorld);
+    const dist = toCamera.length();
+    const facing = pinNormal.dot(toCamera.normalize());
+    if (facing <= 0.05) continue; // on the far side, or edge-on at the limb
+    const r = ((HEAD_RADIUS * globe.scale.x * g.scale.x) / dist) * pxPerUnitAt1;
+    headWorld.project(camera);
+    out.push({
+      group: g,
+      location: head.userData.location,
+      x: rect.left + ((headWorld.x + 1) / 2) * rect.width,
+      y: rect.top + ((1 - headWorld.y) / 2) * rect.height,
+      r,
+      facing,
+    });
+  }
+  return out;
+}
+
+// Nearest visible pin to a client point, or null. Tolerance grows with the pin's
+// on-screen size so big (zoomed-in) heads are hittable across their whole face.
+function pinAt(clientX, clientY, pointerType) {
+  const base = HIT_RADIUS[pointerType] ?? HIT_RADIUS.mouse;
+  let best = null;
+  let bestD = Infinity;
+  for (const p of visiblePins()) {
+    const d = Math.hypot(p.x - clientX, p.y - clientY);
+    if (d <= Math.max(base, p.r + 6) && d < bestD) {
+      best = p;
+      bestD = d;
+    }
+  }
+  return best;
 }
 
 // Direction (from globe center) of the sphere point under a screen position, or null.
@@ -200,9 +245,10 @@ function sphereHitDir(clientX, clientY) {
   return hits.length ? hits[0].point.clone().normalize() : null;
 }
 
-let dragging = false;
-let didDrag = false;
-let pointerStart = null;
+// The current single-pointer press: { id, type, x0, y0, t0, dragging }. It stays a
+// tap (globe does not move) until it travels more than TAP_MOVE px.
+let press = null;
+let hoveredGroup = null;
 let prevX = 0;
 let prevY = 0;
 
@@ -258,22 +304,28 @@ function applyRoll(angle) {
   globe.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), angle));
 }
 
-const DRAG_THRESHOLD = 5;
+// Mouse hover: same picking as taps; the hovered pin grows (see tick) and the cursor
+// becomes a pointer.
+function updateHover(clientX, clientY) {
+  const pin = pinAt(clientX, clientY, 'mouse');
+  hoveredGroup = pin ? pin.group : null;
+  if (pin) canvas.style.cursor = 'pointer';
+  else canvas.style.cursor = pointerOnSphere(clientX, clientY) ? 'grab' : 'default';
+}
 
-function hoverCursor(clientX, clientY) {
-  if (pinAtClient(clientX, clientY)) return 'pointer';
-  if (pointerOnSphere(clientX, clientY)) return 'grab';
-  return 'default';
+function clearHover() {
+  hoveredGroup = null;
+  canvas.style.cursor = 'default';
 }
 
 canvas.addEventListener('pointerdown', (e) => {
-  if (!pointerOnSphere(e.clientX, e.clientY) && !pinAtClient(e.clientX, e.clientY)) return;
+  const pinUnder = pinAt(e.clientX, e.clientY, e.pointerType);
+  if (!pinUnder && !pointerOnSphere(e.clientX, e.clientY)) return;
   activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
   if (activePointers.size >= 2) {
     pinching = true;
-    dragging = false;
-    pointerStart = null;
+    press = null; // a second finger turns any tap into a pinch
     yawVel = 0;
     pitchVel = 0;
     pinchStartDist = pinchDistance();
@@ -283,15 +335,14 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
 
-  dragging = true;
-  didDrag = false;
-  pointerStart = { x: e.clientX, y: e.clientY };
+  press = { id: e.pointerId, type: e.pointerType, x0: e.clientX, y0: e.clientY, t0: performance.now(), dragging: false };
   prevX = e.clientX;
   prevY = e.clientY;
+  // Stop any glide so a pin under the finger stays put for the tap.
   yawVel = 0;
   pitchVel = 0;
   canvas.setPointerCapture(e.pointerId);
-  canvas.style.cursor = 'grabbing';
+  canvas.style.cursor = pinUnder ? 'pointer' : 'grabbing';
 });
 
 canvas.addEventListener('pointermove', (e) => {
@@ -320,9 +371,17 @@ canvas.addEventListener('pointermove', (e) => {
     return;
   }
 
-  if (dragging) {
-    if (pointerStart && Math.hypot(e.clientX - pointerStart.x, e.clientY - pointerStart.y) > DRAG_THRESHOLD) {
-      didDrag = true;
+  if (press && press.id === e.pointerId) {
+    if (!press.dragging) {
+      const moved = Math.hypot(e.clientX - press.x0, e.clientY - press.y0);
+      if (moved <= (TAP_MOVE[press.type] ?? TAP_MOVE.mouse)) return; // still a tap
+      // Becomes a drag. Rotate from here on, so the globe doesn't jump by the slop.
+      press.dragging = true;
+      prevX = e.clientX;
+      prevY = e.clientY;
+      hoveredGroup = null;
+      canvas.style.cursor = 'grabbing';
+      return;
     }
     yawVel += e.clientX - prevX;
     pitchVel += e.clientY - prevY;
@@ -330,39 +389,41 @@ canvas.addEventListener('pointermove', (e) => {
     prevY = e.clientY;
     return;
   }
-  canvas.style.cursor = hoverCursor(e.clientX, e.clientY);
+  if (e.pointerType === 'mouse' && !press) updateHover(e.clientX, e.clientY);
 });
 
-function endDrag(e) {
-  if (e) {
-    activePointers.delete(e.pointerId);
-    if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
-  }
+function endPress(e, cancelled) {
+  activePointers.delete(e.pointerId);
+  if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
 
   if (pinching) {
     if (activePointers.size < 2) {
       pinching = false;
       pinchStartDist = 0;
-      // Don't fall through into a single-finger drag; require a fresh tap.
-      dragging = false;
-      pointerStart = null;
-      canvas.style.cursor = e ? hoverCursor(e.clientX, e.clientY) : 'default';
+      // Don't fall through into a single-finger drag; require a fresh press.
+      press = null;
     }
     return;
   }
 
-  if (!dragging) return;
-  dragging = false;
-  if (e && !didDrag) {
-    const pin = pinAtClient(e.clientX, e.clientY);
-    if (pin) lightbox.open(pin.userData.location);
+  if (!press || press.id !== e.pointerId) return;
+  const p = press;
+  press = null;
+  // A tap: not cancelled, never moved past the slop, short. Pick where it started.
+  if (!cancelled && !p.dragging && performance.now() - p.t0 <= TAP_MAX_MS) {
+    const pin = pinAt(p.x0, p.y0, p.type);
+    if (pin) lightbox.open(pin.location);
   }
-  pointerStart = null;
-  canvas.style.cursor = e ? hoverCursor(e.clientX, e.clientY) : 'default';
+  if (e.pointerType === 'mouse') updateHover(e.clientX, e.clientY);
+  else clearHover();
 }
-canvas.addEventListener('pointerup', endDrag);
-canvas.addEventListener('pointercancel', endDrag);
-canvas.addEventListener('pointerleave', endDrag);
+canvas.addEventListener('pointerup', (e) => endPress(e, false));
+canvas.addEventListener('pointercancel', (e) => endPress(e, true));
+// pointerleave only clears hover; it never ends a press (pointer capture keeps the
+// press on the canvas, and touch fires pointerleave right after pointerup).
+canvas.addEventListener('pointerleave', (e) => {
+  if (e.pointerType === 'mouse' && !press) clearHover();
+});
 
 canvas.addEventListener(
   'wheel',
@@ -425,7 +486,7 @@ function tick() {
   // zoom past the default — enough to read each marker without fully re-clustering them.
   const cs = Math.max(camera.position.z - RADIUS * globe.scale.x, 0.01) / REF_SURFACE_DIST;
   const pinScale = THREE.MathUtils.clamp(cs < 1 ? Math.pow(cs, 1 - PIN_ZOOM_GROWTH) : cs, 0.05, 3);
-  for (const g of pinGroups) g.scale.setScalar(pinScale);
+  for (const g of pinGroups) g.scale.setScalar(g === hoveredGroup ? pinScale * HOVER_SCALE : pinScale);
 
   // Consume a fraction of the pending rotation/roll each frame: smooths noisy touch
   // input and turns leftover motion into a gentle glide instead of a single-frame fling.
@@ -442,3 +503,8 @@ function tick() {
   requestAnimationFrame(tick);
 }
 tick();
+
+// Test hook: client-pixel positions of the visible pins (used by the tap test).
+window.__globe = {
+  pins: () => visiblePins().map((p) => ({ id: p.location.id, x: p.x, y: p.y, r: p.r, facing: p.facing })),
+};
