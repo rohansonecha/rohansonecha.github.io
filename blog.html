@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Blog · Rohan Sonecha</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400&display=swap">
+  <link rel="stylesheet" href="styles.css">
+  <script src="menu.js" defer></script>
+</head>
+<body class="blog-page">
+  <header>
+    <div class="site-nav">
+      <p class="name"><button type="button" class="menu-toggle" aria-expanded="false" aria-controls="site-menu">Rohan Sonecha<svg class="menu-chevron" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2 4.5 L6 8.5 L10 4.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></p>
+      <nav id="site-menu" class="site-menu" aria-label="Site" hidden>
+        <ul>
+          <li><a href="./">Travel</a></li>
+          <li><a href="blog.html" aria-current="page">Blog</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+  <main class="page">
+    <h1 class="page-title">Blog</h1>
+    <!-- Posts, newest first. To add a post: save its cover as a ~1600px-wide
+         JPEG under assets/blog/, copy one <li class="post"> block to the top
+         of the list, then change the href, aria-label, img src/width/height
+         and the h2 text. External links keep target="_blank" and noopener. -->
+    <ul class="posts">
+      <li class="post">
+        <a class="post-link" href="https://skypilot-live.vercel.app/blog/grace-blackwell-needs-a-new-scheduler" target="_blank" rel="noopener" aria-label="Grace Blackwell needs a new scheduler: 27% more usable GPUs from the same racks (opens in a new tab)">
+          <img class="post-cover" src="assets/blog/grace-blackwell-needs-a-new-scheduler.jpg" width="1600" height="900" alt="">
+          <div class="post-text">
+            <h2 class="post-title">Grace Blackwell needs a new scheduler: 27% more usable GPUs from the same racks</h2>
+            <span class="post-more">Read post <span aria-hidden="true">→</span></span>
+          </div>
+        </a>
+      </li>
+    </ul>
+  </main>
+</body>
+</html>

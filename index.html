@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400&display=swap">
   <link rel="stylesheet" href="styles.css">
+  <script src="menu.js" defer></script>
   <script type="importmap">
     {
       "imports": {
@@ -17,9 +18,17 @@
     }
   </script>
 </head>
-<body>
+<body class="globe-page">
   <header>
-    <h1 class="name">Rohan Sonecha</h1>
+    <div class="site-nav">
+      <h1 class="name"><button type="button" class="menu-toggle" aria-expanded="false" aria-controls="site-menu">Rohan Sonecha<svg class="menu-chevron" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2 4.5 L6 8.5 L10 4.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></h1>
+      <nav id="site-menu" class="site-menu" aria-label="Site" hidden>
+        <ul>
+          <li><a href="./" aria-current="page">Travel</a></li>
+          <li><a href="blog.html">Blog</a></li>
+        </ul>
+      </nav>
+    </div>
   </header>
   <nav id="places" class="places" aria-label="Places">
     <ul class="places-list"></ul>
