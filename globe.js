@@ -9,7 +9,7 @@ const COBE_URL = 'https://cdn.jsdelivr.net/npm/cobe@2.0.1/dist/index.esm.js';
 const D = Math.PI / 180;
 const SCALE = 0.84; // sphere diameter as a share of the canvas's shorter side
 const STD_TILT = 22; // tilt (degrees) the globe returns to when left alone
-const IDLE_MS = 3000; // spin resumes this long after the last interaction
+const IDLE_MS = 3000; // spin resumes this long after the last interaction (or a still mouse)
 const RETURN_MS = 1200; // duration of the ease back to STD_TILT
 
 const LABEL_FONT = '500 15px "Cormorant Garamond", Georgia, serif';
@@ -59,6 +59,9 @@ let held = false; // a pointer is pressed on the globe
 let fly = null; // ease back to STD_TILT: { a: start tilt, t0 }
 let dirty = true;
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+// Computers with a mouse: hover pauses the spin and leaving resumes it at once.
+const fineHover = matchMedia('(hover: hover) and (pointer: fine)');
+let mouse = null; // last mouse client position over the canvas, or null
 
 // Any interaction stops the spin and any ease back to the standard tilt; the
 // spin comes back IDLE_MS after the last one.
@@ -66,6 +69,11 @@ function pause() {
   auto = false;
   fly = null;
   lastInput = performance.now();
+}
+
+// The mouse left the globe: let frame() resume the spin on its next tick.
+function release() {
+  lastInput = -Infinity;
 }
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -265,13 +273,10 @@ function render() {
 // ---- Frame loop -----------------------------------------------------------
 const lightboxEl = document.getElementById('lightbox');
 
-// Ease back to the standard tilt (keeping the longitude), then let the spin build up.
+// Ease back to the standard tilt (keeping the longitude) while the spin builds up.
 function resume(now) {
-  if (Math.abs(view.phi - STD_TILT) > 0.3 && !reduce.matches) {
-    fly = { a: view.phi, t0: now };
-    return;
-  }
-  view.phi = STD_TILT;
+  if (Math.abs(view.phi - STD_TILT) > 0.3 && !reduce.matches) fly = { a: view.phi, t0: now };
+  else view.phi = STD_TILT;
   auto = true;
   spinT0 = now;
   dirty = true;
@@ -279,31 +284,30 @@ function resume(now) {
 
 function frame() {
   const now = performance.now();
+  let moved = false;
   // While a photo is open, hold the globe still; the idle timer starts after it closes.
   if (!lightboxEl.hasAttribute('inert')) pause();
-  // Hold the globe still under a hovered name or pin, so it stays under the cursor.
-  if (hovered) pause();
   if (!auto && !fly && !held && now - lastInput > IDLE_MS) resume(now);
   if (fly) {
     const t = Math.min(1, (now - fly.t0) / RETURN_MS);
     const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2; // ease-in-out-quad
     view.phi = fly.a + (STD_TILT - fly.a) * e;
     dirty = true;
-    if (t >= 1) {
-      fly = null;
-      auto = true;
-      spinT0 = now;
-    }
+    moved = true;
+    if (t >= 1) fly = null;
   }
   if (auto && !reduce.matches) {
     const k = Math.min(1, (now - spinT0) / 1000);
     view.lam += 0.04 * k * k;
     dirty = true;
+    moved = true;
   }
   if (dirty) {
     dirty = false;
     render();
   }
+  // The globe turns under a still mouse: keep the hover on what is now under it.
+  if (moved && mouse && !press) refreshHover(mouse.x, mouse.y);
   requestAnimationFrame(frame);
 }
 
@@ -357,18 +361,27 @@ function setHover(place) {
   dirty = true;
 }
 
-// Hover counts as input: a mouse moving over the globe pauses the spin, which
-// resumes IDLE_MS after it stops or leaves (and frame() holds it while hovered).
-function updateHover(clientX, clientY) {
+// Ring and cursor for what is under the mouse. Returns true over the globe
+// (the circle at R, or a name/pin hit box).
+function refreshHover(clientX, clientY) {
   const hit = hitAt(clientX, clientY);
   setHover(hit ? hit.place : null);
   const sphere = onSphere(clientX, clientY);
-  if (hit || sphere) pause();
   if (hit) overlay.style.cursor = 'pointer';
   else overlay.style.cursor = sphere ? 'grab' : 'default';
+  return Boolean(hit || sphere);
+}
+
+// A mouse move: over the globe it pauses the spin (resumes IDLE_MS after the
+// mouse stops); off the globe, on a fine-hover device, the spin resumes at once.
+function updateHover(clientX, clientY) {
+  mouse = { x: clientX, y: clientY };
+  if (refreshHover(clientX, clientY)) pause();
+  else if (fineHover.matches) release();
 }
 
 function clearHover() {
+  mouse = null;
   setHover(null);
   overlay.style.cursor = 'default';
 }
@@ -462,7 +475,10 @@ overlay.addEventListener('pointercancel', (e) => endPress(e, true));
 // pointerleave only clears hover; it never ends a press (pointer capture keeps the
 // press on the canvas, and touch fires pointerleave right after pointerup).
 overlay.addEventListener('pointerleave', (e) => {
-  if (e.pointerType === 'mouse' && !press) clearHover();
+  if (e.pointerType === 'mouse' && !press) {
+    clearHover();
+    if (fineHover.matches) release();
+  }
 });
 
 overlay.addEventListener(
