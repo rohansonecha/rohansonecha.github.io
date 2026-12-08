@@ -60,9 +60,11 @@ let fly = null; // ease back to STD_TILT: { a: start tilt, t0 }
 let dirty = true;
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 
-// Any interaction stops the spin; it comes back IDLE_MS after the last one.
+// Any interaction stops the spin and any ease back to the standard tilt; the
+// spin comes back IDLE_MS after the last one.
 function pause() {
   auto = false;
+  fly = null;
   lastInput = performance.now();
 }
 
@@ -389,7 +391,6 @@ overlay.addEventListener('pointerdown', (e) => {
   activePointers.add(e.pointerId);
   pause();
   held = true;
-  fly = null;
   press = {
     id: e.pointerId,
     type: e.pointerType,
@@ -471,7 +472,6 @@ overlay.addEventListener(
     if (!onSphere(e.clientX, e.clientY)) return;
     e.preventDefault();
     pause();
-    fly = null; // stop an ease back to the standard tilt
     view.lam += e.deltaX * 0.1;
     view.phi = clamp(view.phi - e.deltaY * 0.1, -85, 85);
     dirty = true;
@@ -508,7 +508,6 @@ window.__globe = {
   setView: (lam, phi) => {
     view.lam = lam;
     view.phi = phi;
-    fly = null;
     pause();
     dirty = true;
   },
