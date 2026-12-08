@@ -314,9 +314,20 @@ body.globe-page {
   outline-offset: 4px;
 }
 
-/* Blog page: normal scrolling text page under a static header. */
+/* Blog page: normal scrolling text page. The header stays in the flow
+   (relative, not fixed) but keeps its own stacking layer, so the open
+   menu always paints above the post cards. */
 body.blog-page header {
-  position: static;
+  position: relative;
+  z-index: 10;
+}
+
+/* The open menu overlaps the first post card; draw it as a bordered
+   panel so it does not cut into the card's border. */
+body.blog-page .site-menu {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.08);
 }
 
 .page {
