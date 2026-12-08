@@ -15,17 +15,9 @@
   <meta property="og:url" content="https://rohansonecha.github.io/travel/acadia">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500&display=swap">
   <link rel="stylesheet" href="styles.css">
   <script src="menu.js" defer></script>
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
-      }
-    }
-  </script>
 </head>
 <body class="globe-page">
   <header>
@@ -43,7 +35,8 @@
     <ul class="places-list"></ul>
   </nav>
   <main>
-    <canvas id="globe" role="img" aria-label="Globe with a pin for each place photographed. Drag or scroll to rotate. Keyboard and screen reader users can open places from the Places list."></canvas>
+    <canvas id="globe-dots" aria-hidden="true"></canvas>
+    <canvas id="globe" role="img" aria-label="Globe with each photographed place named next to its pin. Drag to turn it. Keyboard and screen reader users can open places from the Places list."></canvas>
   </main>
   <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="Photo viewer" inert>
     <button class="lightbox-close" aria-label="Close">
