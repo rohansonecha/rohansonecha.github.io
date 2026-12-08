@@ -478,8 +478,9 @@ function endPress(e, cancelled) {
 }
 overlay.addEventListener('pointerup', (e) => endPress(e, false));
 overlay.addEventListener('pointercancel', (e) => endPress(e, true));
-// pointerleave only clears hover; it never ends a press (pointer capture keeps the
-// press on the canvas, and touch fires pointerleave right after pointerup).
+// pointerleave clears the hover and, on a fine-hover device, resumes the spin at
+// once. It never ends a press (pointer capture keeps the press on the canvas, and
+// touch fires pointerleave right after pointerup).
 overlay.addEventListener('pointerleave', (e) => {
   if (e.pointerType === 'mouse' && !press) {
     clearHover();
