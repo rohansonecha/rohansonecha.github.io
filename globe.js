@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { locations } from './locations.js';
-import * as lightbox from './lightbox.js';
+import { openPlace } from './travel-route.js';
 
 const COASTLINE_URL =
   'https://cdn.jsdelivr.net/gh/nvkelso/natural-earth-vector@master/geojson/ne_110m_coastline.geojson';
@@ -451,7 +451,7 @@ function endPress(e, cancelled) {
   if (!cancelled && !p.dragging && performance.now() - p.t0 <= maxMs) {
     const pin = pinAt(p.x0, p.y0, p.type);
     if (pin) {
-      lightbox.open(pin.location);
+      openPlace(pin.location);
       opened = true;
     }
   }

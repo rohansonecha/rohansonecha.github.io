@@ -10,6 +10,12 @@ let location = null;
 let index = 0;
 let returnFocusEl = null;
 let inertedSiblings = [];
+let closeListener = null;
+
+// Called after the lightbox closes, by any path (X, Escape, backdrop, close()).
+export function onClose(fn) {
+  closeListener = fn;
+}
 
 export function altFromPath(path) {
   const base = path.split('/').pop().replace(/\.[^.]+$/, '');
@@ -49,7 +55,7 @@ probe.src = 'data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+
 
 // If the lightbox opened before these were ready, its preloads were JPEGs:
 // redo them as WebP. The photo on screen stays the JPEG it already loaded.
-const ready = Promise.all([dimsLoaded, webpChecked]);
+export const ready = Promise.all([dimsLoaded, webpChecked]);
 ready.then(() => { if (location) preloadNeighbours(); });
 
 function variantPath(path, size) {
@@ -143,6 +149,7 @@ export function close() {
   imgEl.alt = '';
   preloads = [];
   location = null;
+  if (closeListener) closeListener();
 }
 
 function next() {
