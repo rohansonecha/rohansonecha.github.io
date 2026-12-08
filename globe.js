@@ -304,6 +304,14 @@ function clearHover() {
 
 canvas.addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'mouse' && e.button !== 0) return; // left button only
+  // A second finger anywhere on the canvas (even off the sphere) starts a page pinch:
+  // drop the first finger's press so it neither taps nor rotates.
+  if (e.pointerType === 'touch' && press && press.id !== e.pointerId) {
+    press = null;
+    yawVel = 0;
+    pitchVel = 0;
+    return;
+  }
   const pinUnder = pinAt(e.clientX, e.clientY, e.pointerType);
   if (!pinUnder && !pointerOnSphere(e.clientX, e.clientY)) return;
   activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
