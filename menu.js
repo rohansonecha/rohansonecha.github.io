@@ -34,9 +34,10 @@
     suppress = true;
   }
 
-  toggle.addEventListener('click', () => {
-    if (menu.hidden || !pinned) setOpen(true, true);
-    else closeExplicitly();
+  toggle.addEventListener('click', (e) => {
+    // Keyboard activation fires click with detail 0: toggle, don't pin.
+    if (!menu.hidden && (pinned || e.detail === 0)) closeExplicitly();
+    else setOpen(true, true);
   });
 
   nav.addEventListener('pointerenter', (e) => {
@@ -49,7 +50,12 @@
     if (e.pointerType === 'touch') return;
     suppress = false;
     if (menu.hidden || pinned) return;
-    closeTimer = setTimeout(() => setOpen(false), CLOSE_DELAY_MS);
+    closeTimer = setTimeout(() => {
+      // Keep open while keyboard focus is inside the nav.
+      if (nav.contains(document.activeElement) &&
+          document.activeElement.matches(':focus-visible')) return;
+      setOpen(false);
+    }, CLOSE_DELAY_MS);
   });
 
   toggle.addEventListener('focus', () => {
@@ -59,8 +65,9 @@
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !menu.hidden) {
+      const hadFocus = nav.contains(document.activeElement);
       closeExplicitly();
-      toggle.focus();
+      if (hadFocus) toggle.focus();
     }
   });
 
