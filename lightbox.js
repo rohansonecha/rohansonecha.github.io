@@ -10,6 +10,12 @@ let location = null;
 let index = 0;
 let returnFocusEl = null;
 let inertedSiblings = [];
+let closeListener = null;
+
+// Called after the lightbox closes, by any path (X, Escape, backdrop, close()).
+export function onClose(fn) {
+  closeListener = fn;
+}
 
 export function altFromPath(path) {
   const base = path.split('/').pop().replace(/\.[^.]+$/, '');
@@ -143,6 +149,7 @@ export function close() {
   imgEl.alt = '';
   preloads = [];
   location = null;
+  if (closeListener) closeListener();
 }
 
 function next() {
