@@ -346,27 +346,43 @@ body.blog-page header {
 }
 
 .post + .post {
-  margin-top: 2.5rem;
+  margin-top: 1.25rem;
 }
 
 .post-link {
   display: grid;
-  gap: 1rem;
+  grid-template-columns: 1fr;
+  gap: 1.25rem;
+  align-items: center;
+  padding: 1.5rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
   color: var(--fg);
   text-decoration: none;
+  transition: border-color 0.15s;
+}
+
+.post-link:hover {
+  border-color: var(--fg);
+}
+
+.post-text {
+  min-width: 0;
 }
 
 .post-cover {
   display: block;
   width: 100%;
   height: auto;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  border-radius: 3px;
 }
 
-@media (min-width: 640px) {
-  .post-link {
-    grid-template-columns: 18rem 1fr;
-    gap: 1.5rem;
-    align-items: center;
+@media (min-width: 561px) {
+  .post-link:has(.post-cover) {
+    grid-template-columns: 1fr minmax(0, 15rem);
+    gap: 2rem;
   }
 }
 
@@ -394,5 +410,9 @@ body.blog-page header {
 
   .post-title {
     font-size: 1.3rem;
+  }
+
+  .post-link {
+    padding: 1.25rem;
   }
 }
