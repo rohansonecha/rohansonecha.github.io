@@ -1,10 +1,12 @@
 // Site menu under the name: the name is a disclosure button that shows the
 // Travel / Blog links. Loaded by index.html and blog.html; no dependencies.
 //
-// States: closed; "auto" = opened by hover or keyboard focus, closes when the
-// pointer or focus leaves; "pinned" = opened by click/tap/Enter, stays open
-// until clicked again, Esc, or a press/focus outside. The chevron follows
-// aria-expanded in styles.css, so it flips once per open and once per close.
+// openedBy records why the menu is open: '' (closed); 'hover' (pointer on
+// the nav, closes 150ms after it leaves); 'focus' (keyboard focus in the nav,
+// stays open while focus is inside, closes when focus leaves); 'pin' (click,
+// tap or Enter on a closed menu, stays until clicked again, Esc, or a
+// press/focus outside). The chevron follows aria-expanded in styles.css, so it
+// flips once per open and once per close.
 (() => {
   const nav = document.querySelector('.site-nav');
   if (!nav) return;
@@ -13,53 +15,57 @@
   const canHover = window.matchMedia('(hover: hover)');
   const CLOSE_DELAY_MS = 150; // time to cross the gap between name and links
 
-  let pinned = false;
+  let openedBy = '';
   let suppress = false; // set after an explicit close; blocks hover/focus reopen
   let closeTimer = 0;
 
-  function setOpen(open, pin = false) {
+  function setOpen(by) {
     clearTimeout(closeTimer);
-    pinned = open && pin;
-    toggle.setAttribute('aria-expanded', String(open));
-    menu.hidden = !open;
+    openedBy = by;
+    toggle.setAttribute('aria-expanded', String(by !== ''));
+    menu.hidden = by === '';
   }
 
-  function openAuto() {
+  function openAuto(by) {
     if (suppress || !menu.hidden) return;
-    setOpen(true);
+    setOpen(by);
   }
 
   function closeExplicitly() {
-    setOpen(false);
+    setOpen('');
     suppress = true;
   }
 
   toggle.addEventListener('click', (e) => {
     // Keyboard activation fires click with detail 0: toggle, don't pin.
-    if (!menu.hidden && (pinned || e.detail === 0)) closeExplicitly();
-    else setOpen(true, true);
+    if (!menu.hidden && (openedBy === 'pin' || e.detail === 0)) closeExplicitly();
+    else setOpen('pin');
   });
 
   nav.addEventListener('pointerenter', (e) => {
     if (e.pointerType === 'touch' || !canHover.matches) return;
     clearTimeout(closeTimer);
-    openAuto();
+    openAuto('hover');
   });
 
   nav.addEventListener('pointerleave', (e) => {
     if (e.pointerType === 'touch') return;
     suppress = false;
-    if (menu.hidden || pinned) return;
+    if (menu.hidden || openedBy === 'pin') return;
     closeTimer = setTimeout(() => {
-      // Keep open while keyboard focus is inside the nav.
-      if (nav.contains(document.activeElement) &&
-          document.activeElement.matches(':focus-visible')) return;
-      setOpen(false);
+      // A keyboard-opened menu stays open while focus is inside the nav.
+      if (openedBy === 'focus' && nav.contains(document.activeElement)) return;
+      setOpen('');
     }, CLOSE_DELAY_MS);
   });
 
-  toggle.addEventListener('focus', () => {
-    if (toggle.matches(':focus-visible')) openAuto();
+  nav.addEventListener('focusin', (e) => {
+    if (!e.target.matches(':focus-visible')) return;
+    if (menu.hidden) {
+      if (e.target === toggle) openAuto('focus');
+    } else if (openedBy === 'hover') {
+      openedBy = 'focus'; // keyboard took over a hover-opened menu
+    }
   });
   toggle.addEventListener('blur', () => { suppress = false; });
 
@@ -74,11 +80,11 @@
   // Close when a pointer goes down or focus moves outside the menu. These
   // listeners never call preventDefault, so a globe drag still starts.
   function closeIfOutside(e) {
-    if (!menu.hidden && !nav.contains(e.target)) setOpen(false);
+    if (!menu.hidden && !nav.contains(e.target)) setOpen('');
   }
   document.addEventListener('pointerdown', closeIfOutside);
   document.addEventListener('focusin', closeIfOutside);
 
   // Back/forward cache can restore the page with the menu still open.
-  window.addEventListener('pageshow', () => setOpen(false));
+  window.addEventListener('pageshow', () => setOpen(''));
 })();
