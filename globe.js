@@ -10,10 +10,17 @@ const BORDERS_URL =
 
 const canvas = document.getElementById('globe');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
+// View angle across the canvas's SHORTER side. A PerspectiveCamera's fov is
+// vertical, so on portrait canvases we widen it until this angle spans the width.
+// That keeps the whole globe on screen at any aspect ratio.
+const FIT_FOV = 45;
+function fovForAspect(aspect) {
+  if (aspect >= 1) return FIT_FOV;
+  const half = (FIT_FOV * Math.PI) / 360;
+  return (2 * Math.atan(Math.tan(half) / aspect) * 180) / Math.PI;
+}
+const camera = new THREE.PerspectiveCamera(FIT_FOV, 1, 0.1, 100);
 camera.position.set(0, 0, 2.6);
 
 const MIN_Z = 1.05;
@@ -160,12 +167,27 @@ for (const loc of locations) {
 function resize() {
   const w = canvas.clientWidth;
   const h = canvas.clientHeight;
+  if (!w || !h) return; // hidden or not laid out yet
+  // Re-read every time: devicePixelRatio changes when the window moves to another
+  // monitor or the browser zoom changes.
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
+  camera.fov = fovForAspect(camera.aspect);
   camera.updateProjectionMatrix();
 }
 resize();
-window.addEventListener('resize', resize);
+// Handles every canvas size change: window resizes, browser zoom, the mobile URL
+// bar and orientation changes.
+new ResizeObserver(resize).observe(canvas);
+// A window dragged to a monitor with another devicePixelRatio keeps its CSS size,
+// so no resize fires. Listen for the DPR change itself; the query matches one DPR
+// only, so re-arm it after each change.
+function watchDpr() {
+  const mq = matchMedia(`(resolution: ${devicePixelRatio}dppx)`);
+  mq.addEventListener('change', () => { resize(); watchDpr(); }, { once: true });
+}
+watchDpr();
 
 globe.quaternion.setFromEuler(new THREE.Euler(0.35, -0.6, 0));
 
