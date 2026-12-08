@@ -35,8 +35,12 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
 }
 
+/* One header on every page: the name sits top-left at the same spot.
+   Absolute, not fixed: globe pages never scroll, and on the blog the
+   name scrolls away with the page. z-index keeps the open menu above
+   the post cards. */
 header {
-  position: fixed;
+  position: absolute;
   top: 0;
   left: 0;
   right: 0;
@@ -280,6 +284,8 @@ body.globe-page {
   background: var(--bg);
   font-family: "Cormorant Garamond", Georgia, serif;
   font-size: 1.125rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
 }
 
 .site-menu[hidden] {
@@ -314,30 +320,12 @@ body.globe-page {
   outline-offset: 4px;
 }
 
-/* Blog page: normal scrolling page. The header stays in the flow
-   (relative, not fixed) but keeps its own stacking layer, so the open
-   menu always paints above the post cards. Header and posts share one
-   centred column so the name lines up with the cards' left edge. */
-body.blog-page header {
-  position: relative;
-  z-index: 10;
-  max-width: 54rem;
-  margin-inline: auto;
-  padding: 1.75rem 2.5rem 0;
-}
-
-/* The open menu overlaps the first post card; draw it as a bordered
-   panel so it does not cut into the card's border. */
-body.blog-page .site-menu {
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  box-shadow: 0 4px 16px rgb(0 0 0 / 0.08);
-}
-
+/* Top padding = header (1.75rem + 34px name ≈ 3.875rem) + 2.5rem gap,
+   so the first card clears the absolute header. */
 .page {
   max-width: 54rem;
   margin-inline: auto;
-  padding: 2.5rem 2.5rem 4rem;
+  padding: 6.375rem 2.5rem 4rem;
   font-family: "Cormorant Garamond", Georgia, serif;
 }
 
@@ -430,12 +418,12 @@ body.blog-page .site-menu {
 }
 
 @media (max-width: 42rem) {
-  body.blog-page header {
-    padding: 1.25rem 1.25rem 0;
+  header {
+    padding: 1.25rem;
   }
 
   .page {
-    padding: 1.5rem 1.25rem 3rem;
+    padding: 4.875rem 1.25rem 3rem;
   }
 }
 
