@@ -314,12 +314,16 @@ body.globe-page {
   outline-offset: 4px;
 }
 
-/* Blog page: normal scrolling text page. The header stays in the flow
+/* Blog page: normal scrolling page. The header stays in the flow
    (relative, not fixed) but keeps its own stacking layer, so the open
-   menu always paints above the post cards. */
+   menu always paints above the post cards. Header and posts share one
+   centred column so the name lines up with the cards' left edge. */
 body.blog-page header {
   position: relative;
   z-index: 10;
+  max-width: 54rem;
+  margin-inline: auto;
+  padding: 1.75rem 2.5rem 0;
 }
 
 /* The open menu overlaps the first post card; draw it as a bordered
@@ -331,8 +335,9 @@ body.blog-page .site-menu {
 }
 
 .page {
-  max-width: 44rem;
-  padding: 2.5rem 2rem 4rem;
+  max-width: 54rem;
+  margin-inline: auto;
+  padding: 2.5rem 2.5rem 4rem;
   font-family: "Cormorant Garamond", Georgia, serif;
 }
 
@@ -393,10 +398,16 @@ body.blog-page .site-menu {
   border-radius: 3px;
 }
 
-@media (min-width: 600px) {
+@media (min-width: 36rem) {
   .post-link:has(.post-cover) {
-    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) 13rem;
     gap: 2rem;
+  }
+}
+
+@media (max-width: 35.999rem) {
+  .post-cover {
+    grid-row: 1;
   }
 }
 
@@ -405,6 +416,7 @@ body.blog-page .site-menu {
   font-weight: 400;
   line-height: 1.3;
   margin: 0 0 0.5rem;
+  overflow-wrap: break-word;
 }
 
 .post-link:hover .post-title {
@@ -417,11 +429,17 @@ body.blog-page .site-menu {
   font-size: 1rem;
 }
 
-@media (max-width: 480px) {
-  .page {
-    padding-top: 1.5rem;
+@media (max-width: 42rem) {
+  body.blog-page header {
+    padding: 1.25rem 1.25rem 0;
   }
 
+  .page {
+    padding: 1.5rem 1.25rem 3rem;
+  }
+}
+
+@media (max-width: 30rem) {
   .post-title {
     font-size: 1.3rem;
   }
