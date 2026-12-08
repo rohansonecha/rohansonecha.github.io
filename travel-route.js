@@ -5,7 +5,6 @@
 import { locations } from './locations.js';
 import * as lightbox from './lightbox.js';
 
-const SITE = 'Rohan Sonecha';
 const byId = new Map(locations.map((loc) => [loc.id, loc]));
 
 // The place a path names, or null for the globe (/, /index.html, /travel, ...).
@@ -20,16 +19,11 @@ function placeUrl(loc) {
   return `/travel/${loc.id}`;
 }
 
-function setTitle(loc) {
-  document.title = loc ? `${SITE} · Travel · ${loc.name}` : `${SITE} · Travel`;
-}
-
 // Open a place from a pin or the Places list: add a history entry for it.
 export function openPlace(loc) {
   if (placeFromPath(window.location.pathname) !== loc) {
     history.pushState({ place: loc.id }, '', placeUrl(loc));
   }
-  setTitle(loc);
   lightbox.open(loc);
 }
 
@@ -37,13 +31,11 @@ export function openPlace(loc) {
 // entry has a /travel entry under it, so history.back() lands on the globe.
 // When the close came from popstate the URL is already /travel: nothing to do.
 lightbox.onClose(() => {
-  setTitle(null);
   if (placeFromPath(window.location.pathname)) history.back();
 });
 
 window.addEventListener('popstate', () => {
   const loc = placeFromPath(window.location.pathname);
-  setTitle(loc);
   if (loc) lightbox.open(loc);
   else lightbox.close();
 });
@@ -59,5 +51,4 @@ if (history.state && 'place' in history.state) {
   history.replaceState({ place: null }, '', '/travel');
   if (first) history.pushState({ place: first.id }, '', placeUrl(first));
 }
-setTitle(first);
 if (first) lightbox.ready.then(() => { if (placeFromPath(window.location.pathname) === first) lightbox.open(first); });

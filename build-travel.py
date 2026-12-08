@@ -31,7 +31,7 @@ def places():
 
 def render(template, title, description, path):
     out = template
-    for key, value in (('TITLE', title), ('DESCRIPTION', description), ('URL', SITE_URL + path)):
+    for key, value in (('SITE', SITE), ('TITLE', title), ('DESCRIPTION', description), ('URL', SITE_URL + path)):
         out = out.replace('{{' + key + '}}', html.escape(value))
     return out
 
