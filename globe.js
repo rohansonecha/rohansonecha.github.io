@@ -10,6 +10,7 @@ const D = Math.PI / 180;
 const SCALE = 0.84; // sphere diameter as a share of the canvas's shorter side
 const STD_TILT = 22; // tilt (degrees) the globe returns to when left alone
 const IDLE_MS = 3000; // spin resumes this long after the last interaction (or a still mouse)
+const SPIN_DEG_PER_S = 6; // one turn a minute
 const RETURN_MS = 1200; // duration of the ease back to STD_TILT
 
 const LABEL_FONT = '500 15px "Cormorant Garamond", Georgia, serif';
@@ -53,7 +54,7 @@ darkQuery.addEventListener('change', () => {
 // Centre longitude (lam) and latitude (phi) of the view, in degrees.
 const view = { lam: -75, phi: STD_TILT };
 let auto = true; // spinning on its own
-let spinT0 = 0; // when the spin (re)started; it eases in over 1 s
+let spinT0 = -Infinity; // when the spin resumed; it eases in over 1 s (not on first load)
 let lastInput = 0;
 let held = false; // a pointer is pressed on the globe
 let fly = null; // ease back to STD_TILT: { a: start tilt, t0 }
@@ -282,8 +283,13 @@ function resume(now) {
   dirty = true;
 }
 
+let lastFrame = performance.now();
+
 function frame() {
   const now = performance.now();
+  // Seconds since the last frame, capped so a background tab does not jump.
+  const dt = Math.min(0.1, (now - lastFrame) / 1000);
+  lastFrame = now;
   let moved = false;
   // While a photo is open, hold the globe still; the idle timer starts after it closes.
   if (!lightboxEl.hasAttribute('inert')) pause();
@@ -298,7 +304,7 @@ function frame() {
   }
   if (auto && !reduce.matches) {
     const k = Math.min(1, (now - spinT0) / 1000);
-    view.lam += 0.04 * k * k;
+    view.lam += SPIN_DEG_PER_S * dt * k * k;
     dirty = true;
     moved = true;
   }
