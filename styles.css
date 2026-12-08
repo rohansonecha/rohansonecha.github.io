@@ -384,14 +384,14 @@ body.globe-page {
   border-radius: 3px;
 }
 
-@media (min-width: 36rem) {
+@media (min-width: 37.5rem) {
   .post-link:has(.post-cover) {
-    grid-template-columns: minmax(0, 1fr) 13rem;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
     gap: 2rem;
   }
 }
 
-@media (width < 36rem) {
+@media (width < 37.5rem) {
   .post-cover {
     grid-row: 1;
   }
