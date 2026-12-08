@@ -1,5 +1,5 @@
 // Site menu under the name: the name is a disclosure button that shows the
-// Travel / Blog links. Loaded by index.html and blog.html; no dependencies.
+// Travel / Blog links. Loaded by every page with the site header (index, blog, travel); no dependencies.
 //
 // openedBy records why the menu is open: '' (closed); 'hover' (pointer on
 // the nav, closes 150ms after it leaves); 'focus' (keyboard focus in the nav,
@@ -18,6 +18,7 @@
   let openedBy = '';
   let suppress = false; // set after an explicit close; blocks hover/focus reopen
   let closeTimer = 0;
+  let windowRefocus = false; // true for one task after the window regains focus
 
   function setOpen(by) {
     clearTimeout(closeTimer);
@@ -60,12 +61,20 @@
   });
 
   nav.addEventListener('focusin', (e) => {
+    if (windowRefocus) return;
     if (!e.target.matches(':focus-visible')) return;
     if (menu.hidden) {
       if (e.target === toggle) openAuto('focus');
     } else if (openedBy === 'hover') {
       openedBy = 'focus'; // keyboard took over a hover-opened menu
     }
+  });
+  // Returning to the window re-fires focus on the old element; that is not
+  // a new keyboard action, so it must not open or upgrade the menu.
+  window.addEventListener('focus', (e) => {
+    if (e.target !== window) return;
+    windowRefocus = true;
+    setTimeout(() => { windowRefocus = false; }, 0);
   });
   toggle.addEventListener('blur', () => { suppress = false; });
 
