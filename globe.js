@@ -177,10 +177,17 @@ function resize() {
   camera.updateProjectionMatrix();
 }
 resize();
-window.addEventListener('resize', resize);
-// Also catches canvas size changes that fire no window resize (mobile URL bar,
-// some orientation changes).
+// Handles every canvas size change: window resizes, browser zoom, the mobile URL
+// bar and orientation changes.
 new ResizeObserver(resize).observe(canvas);
+// A window dragged to a monitor with another devicePixelRatio keeps its CSS size,
+// so no resize fires. Listen for the DPR change itself; the query matches one DPR
+// only, so re-arm it after each change.
+function watchDpr() {
+  const mq = matchMedia(`(resolution: ${devicePixelRatio}dppx)`);
+  mq.addEventListener('change', () => { resize(); watchDpr(); }, { once: true });
+}
+watchDpr();
 
 globe.quaternion.setFromEuler(new THREE.Euler(0.35, -0.6, 0));
 
