@@ -1,368 +1,430 @@
-import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { locations } from './locations.js';
 import { openPlace } from './travel-route.js';
 
-const COASTLINE_URL =
-  'https://cdn.jsdelivr.net/gh/nvkelso/natural-earth-vector@master/geojson/ne_110m_coastline.geojson';
-const BORDERS_URL =
-  'https://cdn.jsdelivr.net/gh/nvkelso/natural-earth-vector@master/geojson/ne_110m_admin_0_boundary_lines_land.geojson';
+// Two stacked canvases: cobe (WebGL, #globe-dots) draws the dotted land and the red
+// markers; the 2D overlay on top (#globe) draws the ring, the place names and the
+// hover ring, and takes all input. Both use the same orthographic view.
+const COBE_URL = 'https://cdn.jsdelivr.net/npm/cobe@2.0.1/dist/index.esm.js';
 
-const canvas = document.getElementById('globe');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-const scene = new THREE.Scene();
-// View angle across the canvas's SHORTER side. A PerspectiveCamera's fov is
-// vertical, so on portrait canvases we widen it until this angle spans the width.
-// That keeps the whole globe on screen at any aspect ratio.
-const FIT_FOV = 45;
-function fovForAspect(aspect) {
-  if (aspect >= 1) return FIT_FOV;
-  const half = (FIT_FOV * Math.PI) / 360;
-  return (2 * Math.atan(Math.tan(half) / aspect) * 180) / Math.PI;
-}
-const camera = new THREE.PerspectiveCamera(FIT_FOV, 1, 0.1, 100);
-camera.position.set(0, 0, 2.6);
+const D = Math.PI / 180;
+const SCALE = 0.84; // sphere diameter as a share of the canvas's shorter side
+const STD_TILT = 22; // tilt (degrees) the globe returns to when left alone
+const IDLE_MS = 3000; // spin resumes this long after the last interaction
+const RETURN_MS = 1200; // duration of the ease back to STD_TILT
 
-// Input is decoupled from rendering: gestures feed pending rotation velocities, and
-// each frame the globe consumes a fraction of them. This is what keeps motion smooth
-// instead of snapping to raw touch deltas. Lower = smoother but laggier.
-const ROT_DAMP = 0.3;
-// prefers-reduced-motion: apply rotation in the same frame, with no easing or glide
-// afterwards. Input still works; only the animation is removed.
-const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-let rotDamp = ROT_DAMP;
-function setMotion() {
-  rotDamp = reducedMotion.matches ? 1 : ROT_DAMP;
-}
-setMotion();
-reducedMotion.addEventListener('change', setMotion);
-// Hard ceiling on roll speed so a fast twist-flick can't build up into a runaway spin
-// around the view axis. Applied roll per frame is at most MAX_ROLL_VEL * rotDamp.
-const MAX_ROLL_VEL = 0.3;
+const LABEL_FONT = '500 15px "Cormorant Garamond", Georgia, serif';
+const LABEL_H = 15;
+const LABEL_GAP = 8;
 
-const RADIUS = 1;
-const globe = new THREE.Group();
-globe.scale.setScalar(0.875);
-scene.add(globe);
+const TAP_MOVE = { mouse: 8, pen: 8, touch: 12 }; // px a press may move and still be a tap
+const TAP_MAX_MS = 600; // a longer touch press is not a tap
 
-const sphere = new THREE.Mesh(
-  new THREE.SphereGeometry(RADIUS * 0.99, 96, 96),
-  new THREE.MeshBasicMaterial(),
-);
-globe.add(sphere);
+const places = locations.map((loc) => ({
+  loc,
+  lat: loc.lat,
+  lng: loc.lng,
+  name: loc.name,
+  n: loc.photos.length,
+}));
 
-// Coastlines and borders share one material so a theme change recolors every line.
-const lineMaterial = new THREE.LineBasicMaterial();
+const overlay = document.getElementById('globe');
+const dotsCanvas = document.getElementById('globe-dots');
+const ctx = overlay.getContext('2d');
 
-// Globe colors come from CSS custom properties (styles.css), so the
-// prefers-color-scheme media query is the single source of truth for the theme.
-function applyTheme() {
+// ---- Theme ----------------------------------------------------------------
+// Colours come from CSS custom properties (styles.css), so the
+// prefers-color-scheme media query is the single source of truth.
+const darkQuery = matchMedia('(prefers-color-scheme: dark)');
+function readTheme() {
   const css = getComputedStyle(document.documentElement);
-  sphere.material.color.set(css.getPropertyValue('--globe-sphere').trim());
-  lineMaterial.color.set(css.getPropertyValue('--globe-line').trim());
+  const v = (name) => css.getPropertyValue(name).trim();
+  return { bg: v('--bg'), fg: v('--fg'), border: v('--border'), red: v('--globe-red'), dark: darkQuery.matches };
 }
-applyTheme();
-window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
+let theme = readTheme();
+darkQuery.addEventListener('change', () => {
+  theme = readTheme();
+  // cobe wraps its canvas in a div when created and destroy() does not undo
+  // that, so cobe is never destroyed and recreated: update its colours instead.
+  globe?.update(cobeColors());
+  dirty = true;
+});
 
-scene.add(new THREE.AmbientLight(0xffffff, 0.55));
-const keyLight = new THREE.DirectionalLight(0xffffff, 0.8);
-keyLight.position.set(2, 3, 4);
-scene.add(keyLight);
+// ---- View state -----------------------------------------------------------
+// Centre longitude (lam) and latitude (phi) of the view, in degrees.
+const view = { lam: -75, phi: STD_TILT };
+let auto = true; // spinning on its own
+let spinT0 = 0; // when the spin (re)started; it eases in over 1 s
+let lastInput = 0;
+let held = false; // a pointer is pressed on the globe
+let fly = null; // ease back to STD_TILT: { a: start tilt, t0 }
+let dirty = true;
+const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 
-const pmremGen = new THREE.PMREMGenerator(renderer);
-scene.environment = pmremGen.fromScene(new RoomEnvironment(), 0.04).texture;
-pmremGen.dispose();
-
-function latLngToVec3(lat, lng, radius) {
-  const phi = ((90 - lat) * Math.PI) / 180;
-  const theta = ((lng + 180) * Math.PI) / 180;
-  return new THREE.Vector3(
-    -radius * Math.sin(phi) * Math.cos(theta),
-    radius * Math.cos(phi),
-    radius * Math.sin(phi) * Math.sin(theta),
-  );
+// Any interaction stops the spin and any ease back to the standard tilt; the
+// spin comes back IDLE_MS after the last one.
+function pause() {
+  auto = false;
+  fly = null;
+  lastInput = performance.now();
 }
 
-function arcPoints(a, b, radius, steps = 6) {
-  const v1 = latLngToVec3(a[1], a[0], radius);
-  const v2 = latLngToVec3(b[1], b[0], radius);
-  const out = [];
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    out.push(new THREE.Vector3().lerpVectors(v1, v2, t).normalize().multiplyScalar(radius));
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+// Orthographic projection for the current view. Returns (lng, lat) => [x, y, c],
+// where c > 0 means the point faces the viewer (c = 1 at the centre).
+function project(R, cx, cy) {
+  const l0 = view.lam * D;
+  const p0 = view.phi * D;
+  const s0 = Math.sin(p0);
+  const c0 = Math.cos(p0);
+  return (lng, lat) => {
+    const l = lng * D - l0;
+    const p = lat * D;
+    const cp = Math.cos(p);
+    const sp = Math.sin(p);
+    const cl = Math.cos(l);
+    return [cx + R * cp * Math.sin(l), cy - R * (c0 * sp - s0 * cp * cl), s0 * sp + c0 * cp * cl];
+  };
+}
+
+// ---- cobe -----------------------------------------------------------------
+let createGlobe = null;
+let globe = null;
+let cobeSize = '';
+import(COBE_URL)
+  .then((m) => {
+    createGlobe = m.default;
+    dirty = true;
+  })
+  .catch((err) => console.error(err)); // the overlay (ring, names, taps) still works
+
+const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+
+// The theme-dependent part of cobe's config, used at creation and on a theme change.
+function cobeColors() {
+  const dark = theme.dark;
+  return {
+    dark: dark ? 1 : 0,
+    mapBrightness: dark ? 5 : 6,
+    // A base colour of 2 saturates cobe's pow(i, .4) edge shading so the
+    // sphere stays flat until the last pixels.
+    baseColor: dark ? [0.3, 0.3, 0.3] : [2, 2, 2],
+    glowColor: rgb(theme.bg),
+    markerColor: rgb(theme.red),
+  };
+}
+
+// cobe uses the same orthographic view as the overlay: phi = 3π/2 − centre
+// longitude, theta = centre latitude. Its sphere radius is 0.8 × scale × H/2,
+// so scale = 2R / (0.8 H).
+function syncCobe(R, W, H, dpr) {
+  if (!createGlobe) return;
+  if (!globe) {
+    globe = createGlobe(dotsCanvas, {
+      devicePixelRatio: dpr,
+      width: W,
+      height: H,
+      phi: 0,
+      theta: 0,
+      scale: 1,
+      ...cobeColors(),
+      // No edge fading: diffuse ~0 keeps dots full strength to the rim (0 itself
+      // falls back to cobe's default of 1).
+      diffuse: 0.01,
+      mapSamples: 16000,
+      mapBaseBrightness: 0,
+      markerElevation: 0,
+      // Marker size grows with the number of photos.
+      markers: places.map((p) => ({ location: [p.lat, p.lng], size: 0.014 + 0.0035 * Math.sqrt(p.n) })),
+    });
+    cobeSize = W + 'x' + H + '@' + dpr;
+    // cobe uploads its land map in an image onload and does not redraw then.
+    // Without the spin (reduced motion) nothing else redraws, so ask until 5 s.
+    for (const t of [100, 400, 1200, 2500, 5000]) setTimeout(() => { dirty = true; }, t);
   }
-  return out;
+  const u = { phi: 1.5 * Math.PI - view.lam * D, theta: view.phi * D, scale: (2 * R) / (0.8 * H) };
+  const size = W + 'x' + H + '@' + dpr;
+  if (size !== cobeSize) {
+    u.width = W;
+    u.height = H;
+    u.devicePixelRatio = dpr;
+    cobeSize = size;
+  }
+  globe.update(u);
 }
 
-async function loadLineFeatures(url, radiusOffset) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`fetch failed for ${url}: ${res.status}`);
-  const geo = await res.json();
+// ---- Render ---------------------------------------------------------------
+// Overlay geometry and hit boxes from the last render, in canvas CSS px.
+let R = 0;
+let cx = 0;
+let cy = 0;
+let hits = []; // { x, y, w, h, place }
+let pinsDrawn = []; // { place, x, y, c }
+let named = []; // { place, x, y, w, h, alpha }
+let hovered = null; // place under the mouse
 
-  const lineRadius = RADIUS * radiusOffset;
+const overlaps = (a, list) =>
+  list.some((b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y);
+// Names fade out toward the limb.
+const fade = (c) => clamp((c - 0.08) / 0.3, 0, 1);
 
-  for (const feature of geo.features) {
-    const g = feature.geometry;
-    if (!g) continue;
-    const segments = g.type === 'MultiLineString' ? g.coordinates : [g.coordinates];
-    for (const seg of segments) {
-      const points = [];
-      for (let i = 0; i < seg.length - 1; i++) {
-        const arc = arcPoints(seg[i], seg[i + 1], lineRadius);
-        if (i === 0) points.push(...arc);
-        else points.push(...arc.slice(1));
-      }
-      const geometry = new THREE.BufferGeometry().setFromPoints(points);
-      globe.add(new THREE.Line(geometry, lineMaterial));
+function render() {
+  const W = overlay.clientWidth;
+  const H = overlay.clientHeight;
+  if (!W || !H) return; // hidden or not laid out yet
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  if (overlay.width !== Math.round(W * dpr) || overlay.height !== Math.round(H * dpr)) {
+    overlay.width = Math.round(W * dpr);
+    overlay.height = Math.round(H * dpr);
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+
+  R = (Math.min(W, H) / 2) * SCALE;
+  cx = W / 2;
+  cy = H / 2;
+  const P = project(R, cx, cy);
+  syncCobe(R, W, H, dpr);
+
+  // 1px ring at the sphere's edge, in the header rule's grey.
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, 0, 2 * Math.PI);
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = theme.border;
+  ctx.stroke();
+
+  // Pins: cobe draws the markers; the overlay keeps their space free of names,
+  // registers a 44px tap target, and rings the hovered one.
+  const occ = [];
+  hits = [];
+  pinsDrawn = [];
+  for (const place of places) {
+    const [x, y, c] = P(place.lng, place.lat);
+    if (c <= 0.02 || x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
+    pinsDrawn.push({ place, x, y, c });
+    occ.push({ x: x - 5, y: y - 5, w: 10, h: 10 });
+    hits.push({ x: x - 22, y: y - 22, w: 44, h: 44, place });
+    if (place === hovered) {
+      ctx.beginPath();
+      ctx.arc(x, y, 7, 0, 2 * Math.PI);
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = theme.red;
+      ctx.stroke();
     }
   }
-}
 
-loadLineFeatures(COASTLINE_URL, 1.001).catch((err) => console.error(err));
-loadLineFeatures(BORDERS_URL, 1.001).catch((err) => console.error(err));
-
-const pinGroups = [];
-const HEAD_RADIUS = 0.009;
-const STEM_RADIUS = 0.0015;
-const STEM_HEIGHT = 0.021;
-const stemGeometry = new THREE.CylinderGeometry(STEM_RADIUS, STEM_RADIUS, STEM_HEIGHT, 12);
-const headGeometry = new THREE.SphereGeometry(HEAD_RADIUS, 24, 24);
-const upY = new THREE.Vector3(0, 1, 0);
-
-function placePin(lat, lng, headMat, stemMat, location) {
-  const surfacePoint = latLngToVec3(lat, lng, RADIUS);
-  const group = new THREE.Group();
-  group.position.copy(surfacePoint);
-  group.quaternion.setFromUnitVectors(upY, surfacePoint.clone().normalize());
-
-  const stem = new THREE.Mesh(stemGeometry, stemMat);
-  stem.position.y = STEM_HEIGHT / 2;
-  group.add(stem);
-
-  const head = new THREE.Mesh(headGeometry, headMat);
-  head.position.y = STEM_HEIGHT + HEAD_RADIUS * 0.85;
-  group.add(head);
-
-  if (location) {
-    stem.userData.location = location;
-    head.userData.location = location;
-    pinGroups.push(group);
+  // Names: greedy placement, the places with most photos first. Each tries six
+  // spots around its pin; a name with no free spot is skipped. Hover only
+  // restyles a name, so the layout does not shift under the mouse.
+  ctx.font = LABEL_FONT;
+  ctx.textBaseline = 'top';
+  named = [];
+  const order = [...pinsDrawn].sort((a, b) => b.place.n - a.place.n);
+  for (const pin of order) {
+    const label = pin.place.name;
+    const w = ctx.measureText(label).width;
+    const h = LABEL_H;
+    const gp = LABEL_GAP;
+    const spots = [
+      [gp, -h / 2 - 1], // right
+      [-gp - w, -h / 2 - 1], // left
+      [gp * 0.6, -h - gp * 0.5], // upper right
+      [gp * 0.6, gp * 0.4], // lower right
+      [-w / 2, -h - gp], // above
+      [-w / 2, gp], // below
+    ];
+    let ok = null;
+    for (const [dx, dy] of spots) {
+      const r = { x: pin.x + dx, y: pin.y + dy, w, h };
+      if (r.x < 2 || r.y < 2 || r.x + w > W - 2 || r.y + h > H - 2) continue;
+      if (!overlaps(r, occ)) {
+        ok = r;
+        break;
+      }
+    }
+    if (!ok) continue;
+    occ.push({ x: ok.x - 2, y: ok.y - 1, w: ok.w + 4, h: ok.h + 2 });
+    hits.push({ x: ok.x - 4, y: ok.y + h / 2 - 22, w: ok.w + 8, h: 44, place: pin.place });
+    const alpha = fade(pin.c);
+    if (alpha < 0.05) continue; // too close to the limb to draw; still tappable
+    ctx.globalAlpha = alpha;
+    // Halo in the page colour keeps the name readable over the dots.
+    ctx.lineWidth = 4;
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = theme.bg;
+    ctx.strokeText(label, ok.x, ok.y);
+    const hot = pin.place === hovered;
+    ctx.fillStyle = hot ? theme.red : theme.fg;
+    ctx.fillText(label, ok.x, ok.y);
+    if (hot) ctx.fillRect(ok.x, ok.y + h + 1, w, 1);
+    ctx.globalAlpha = 1;
+    named.push({ place: pin.place, ...ok, alpha });
   }
-  globe.add(group);
 }
 
-const headMaterial = new THREE.MeshPhongMaterial({ color: 0xff1f1f, specular: 0xffffff, shininess: 80 });
-const stemMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1.0, roughness: 0.08 });
+// ---- Frame loop -----------------------------------------------------------
+const lightboxEl = document.getElementById('lightbox');
 
-for (const loc of locations) {
-  placePin(loc.lat, loc.lng, headMaterial, stemMaterial, loc);
+// Ease back to the standard tilt (keeping the longitude), then let the spin build up.
+function resume(now) {
+  if (Math.abs(view.phi - STD_TILT) > 0.3 && !reduce.matches) {
+    fly = { a: view.phi, t0: now };
+    return;
+  }
+  view.phi = STD_TILT;
+  auto = true;
+  spinT0 = now;
+  dirty = true;
 }
 
-function resize() {
-  const w = canvas.clientWidth;
-  const h = canvas.clientHeight;
-  if (!w || !h) return; // hidden or not laid out yet
-  // Re-read every time: devicePixelRatio changes when the window moves to another
-  // monitor or the browser zoom changes.
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.setSize(w, h, false);
-  camera.aspect = w / h;
-  camera.fov = fovForAspect(camera.aspect);
-  camera.updateProjectionMatrix();
+function frame() {
+  const now = performance.now();
+  // While a photo is open, hold the globe still; the idle timer starts after it closes.
+  if (!lightboxEl.hasAttribute('inert')) pause();
+  // Hold the globe still under a hovered name or pin, so it stays under the cursor.
+  if (hovered) pause();
+  if (!auto && !fly && !held && now - lastInput > IDLE_MS) resume(now);
+  if (fly) {
+    const t = Math.min(1, (now - fly.t0) / RETURN_MS);
+    const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2; // ease-in-out-quad
+    view.phi = fly.a + (STD_TILT - fly.a) * e;
+    dirty = true;
+    if (t >= 1) {
+      fly = null;
+      auto = true;
+      spinT0 = now;
+    }
+  }
+  if (auto && !reduce.matches) {
+    const k = Math.min(1, (now - spinT0) / 1000);
+    view.lam += 0.04 * k * k;
+    dirty = true;
+  }
+  if (dirty) {
+    dirty = false;
+    render();
+  }
+  requestAnimationFrame(frame);
 }
-resize();
+
 // Handles every canvas size change: window resizes, browser zoom, the mobile URL
 // bar and orientation changes.
-new ResizeObserver(resize).observe(canvas);
+new ResizeObserver(() => { dirty = true; }).observe(overlay);
 // A window dragged to a monitor with another devicePixelRatio keeps its CSS size,
 // so no resize fires. Listen for the DPR change itself; the query matches one DPR
 // only, so re-arm it after each change.
 function watchDpr() {
   const mq = matchMedia(`(resolution: ${devicePixelRatio}dppx)`);
-  mq.addEventListener('change', () => { resize(); watchDpr(); }, { once: true });
+  mq.addEventListener('change', () => { dirty = true; watchDpr(); }, { once: true });
 }
 watchDpr();
+// Names are measured with the web font: redraw once it has loaded.
+document.fonts.load(LABEL_FONT).then(() => { dirty = true; });
+window.addEventListener('load', () => { dirty = true; });
+requestAnimationFrame(frame);
 
-globe.quaternion.setFromEuler(new THREE.Euler(0.35, -0.6, 0));
-
-const raycaster = new THREE.Raycaster();
-const ndc = new THREE.Vector2();
-
-function setRayFromClient(clientX, clientY) {
-  const rect = canvas.getBoundingClientRect();
-  ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
-  ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
-  raycaster.setFromCamera(ndc, camera);
+// ---- Input ----------------------------------------------------------------
+// Client px -> overlay CSS px.
+function toCanvas(clientX, clientY) {
+  const rect = overlay.getBoundingClientRect();
+  return [clientX - rect.left, clientY - rect.top];
 }
 
-function pointerOnSphere(clientX, clientY) {
-  setRayFromClient(clientX, clientY);
-  return raycaster.intersectObject(sphere).length > 0;
-}
-
-// Pin picking happens in screen space: project every pin head that faces the camera
-// to CSS pixels and take the nearest one within a tolerance. Raycasting the tiny pin
-// meshes gave a target of a few pixels, far smaller than a fingertip.
-const TAP_MOVE = { mouse: 8, pen: 8, touch: 12 }; // px a press may move and still be a tap
-const TAP_MAX_MS = 600; // a longer press is not a tap
-const HIT_RADIUS = { mouse: 12, pen: 12, touch: 24 }; // px around a pin head that count as on it
-const HOVER_SCALE = 1.4; // hovered pin grows by this much
-const headWorld = new THREE.Vector3();
-const pinNormal = new THREE.Vector3();
-const toCamera = new THREE.Vector3();
-
-// Visible pins with their head position in client (CSS) pixels and head radius in px.
-function visiblePins() {
-  const rect = canvas.getBoundingClientRect();
-  const pxPerUnitAt1 = rect.height / 2 / Math.tan((camera.fov * Math.PI) / 360);
-  const out = [];
-  for (const g of pinGroups) {
-    const head = g.children[1];
-    head.getWorldPosition(headWorld);
-    pinNormal.copy(g.position).applyQuaternion(globe.quaternion).normalize();
-    toCamera.copy(camera.position).sub(headWorld);
-    const dist = toCamera.length();
-    const facing = pinNormal.dot(toCamera.normalize());
-    if (facing <= 0.05) continue; // on the far side, or edge-on at the limb
-    const r = ((HEAD_RADIUS * globe.scale.x * g.scale.x) / dist) * pxPerUnitAt1;
-    headWorld.project(camera);
-    out.push({
-      group: g,
-      location: head.userData.location,
-      x: rect.left + ((headWorld.x + 1) / 2) * rect.width,
-      y: rect.top + ((1 - headWorld.y) / 2) * rect.height,
-      r,
-      facing,
-    });
-  }
-  return out;
-}
-
-// Nearest visible pin to a client point, or null. Tolerance grows with the pin's
-// on-screen size so big (hovered) heads are hittable across their whole face.
-function pinAt(clientX, clientY, pointerType) {
-  const base = HIT_RADIUS[pointerType] ?? HIT_RADIUS.mouse;
+// The hit box (pin or name) under a client point, nearest centre first, or null.
+function hitAt(clientX, clientY) {
+  const [x, y] = toCanvas(clientX, clientY);
   let best = null;
   let bestD = Infinity;
-  for (const p of visiblePins()) {
-    const d = Math.hypot(p.x - clientX, p.y - clientY);
-    if (d <= Math.max(base, p.r + 6) && d < bestD) {
-      best = p;
+  for (const h of hits) {
+    if (x < h.x || x > h.x + h.w || y < h.y || y > h.y + h.h) continue;
+    const d = Math.hypot(x - h.x - h.w / 2, y - h.y - h.h / 2);
+    if (d < bestD) {
       bestD = d;
+      best = h;
     }
   }
   return best;
 }
 
-// The current single-pointer press: { id, type, x0, y0, t0, dragging }. It stays a
-// tap (globe does not move) until it travels more than TAP_MOVE px.
-let press = null;
-let hoveredGroup = null;
-// Last mouse position over the canvas, so hover can follow pins that move under a
-// still mouse (wheel, glide). hoverStale forces one refresh on the next frame.
-let lastPointerMouse = false;
-let lastMouseX = 0;
-let lastMouseY = 0;
-let hoverStale = false;
-let prevX = 0;
-let prevY = 0;
-
-// Smoothed motion state — written by input handlers, consumed each frame in tick().
-let yawVel = 0;
-let pitchVel = 0;
-let rollVel = 0;
-
-const activePointers = new Map();
-
-const ROTATE_SPEED = 0.005;
-
-function applyRotation(dx, dy) {
-  const qYaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), dx * ROTATE_SPEED);
-  const qPitch = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), dy * ROTATE_SPEED);
-  globe.quaternion.premultiply(qYaw).premultiply(qPitch);
+function onSphere(clientX, clientY) {
+  const [x, y] = toCanvas(clientX, clientY);
+  return Math.hypot(x - cx, y - cy) <= R;
 }
 
-// Roll: spin the globe around the view axis (straight out of the screen), like turning
-// a wheel — the third rotation axis alongside drag-yaw and drag-pitch.
-function applyRoll(angle) {
-  globe.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), angle));
+function setHover(place) {
+  if (place === hovered) return;
+  hovered = place;
+  dirty = true;
 }
 
-// Mouse hover: same picking as taps; the hovered pin grows (see tick) and the cursor
-// becomes a pointer.
+// Hover counts as input: a mouse moving over the globe pauses the spin, which
+// resumes IDLE_MS after it stops or leaves (and frame() holds it while hovered).
 function updateHover(clientX, clientY) {
-  const pin = pinAt(clientX, clientY, 'mouse');
-  hoveredGroup = pin ? pin.group : null;
-  if (pin) canvas.style.cursor = 'pointer';
-  else canvas.style.cursor = pointerOnSphere(clientX, clientY) ? 'grab' : 'default';
+  const hit = hitAt(clientX, clientY);
+  setHover(hit ? hit.place : null);
+  const sphere = onSphere(clientX, clientY);
+  if (hit || sphere) pause();
+  if (hit) overlay.style.cursor = 'pointer';
+  else overlay.style.cursor = sphere ? 'grab' : 'default';
 }
 
 function clearHover() {
-  hoveredGroup = null;
-  canvas.style.cursor = 'default';
+  setHover(null);
+  overlay.style.cursor = 'default';
 }
 
-canvas.addEventListener('pointerdown', (e) => {
+// The current single-pointer press: { id, type, x0, y0, t0, lx, ly, dragging }. It
+// stays a tap (globe does not move) until it travels more than TAP_MOVE px.
+let press = null;
+const activePointers = new Set();
+
+overlay.addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'mouse' && e.button !== 0) return; // left button only
-  // A second finger anywhere on the canvas (even off the sphere) starts a page pinch:
-  // drop the first finger's press so it neither taps nor rotates.
-  if (e.pointerType === 'touch' && press && press.id !== e.pointerId) {
+  // A second finger anywhere on the canvas starts a page pinch (touch-action:
+  // pinch-zoom): drop the first finger's press so it neither taps nor rotates.
+  if (e.pointerType === 'touch' && (press || activePointers.size) && press?.id !== e.pointerId) {
     press = null;
-    yawVel = 0;
-    pitchVel = 0;
+    held = false;
     return;
   }
-  const pinUnder = pinAt(e.clientX, e.clientY, e.pointerType);
-  if (!pinUnder && !pointerOnSphere(e.clientX, e.clientY)) return;
-  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-
-  if (activePointers.size >= 2) {
-    // Two fingers belong to the browser's page pinch-zoom (touch-action: pinch-zoom).
-    // Drop the press so the globe neither taps nor rotates.
-    press = null;
-    yawVel = 0;
-    pitchVel = 0;
-    canvas.style.cursor = 'default';
-    return;
-  }
-
-  press = { id: e.pointerId, type: e.pointerType, x0: e.clientX, y0: e.clientY, t0: performance.now(), dragging: false };
-  prevX = e.clientX;
-  prevY = e.clientY;
-  // Stop any glide so a pin under the finger stays put for the tap.
-  yawVel = 0;
-  pitchVel = 0;
-  canvas.setPointerCapture(e.pointerId);
-  canvas.style.cursor = pinUnder ? 'pointer' : 'grabbing';
+  if (!hitAt(e.clientX, e.clientY) && !onSphere(e.clientX, e.clientY)) return;
+  activePointers.add(e.pointerId);
+  pause();
+  held = true;
+  press = {
+    id: e.pointerId,
+    type: e.pointerType,
+    x0: e.clientX,
+    y0: e.clientY,
+    t0: performance.now(),
+    lx: e.clientX,
+    ly: e.clientY,
+    dragging: false,
+  };
+  overlay.setPointerCapture(e.pointerId);
 });
 
-canvas.addEventListener('pointermove', (e) => {
-  lastPointerMouse = e.pointerType === 'mouse';
-  if (lastPointerMouse) {
-    lastMouseX = e.clientX;
-    lastMouseY = e.clientY;
-  }
-  if (activePointers.has(e.pointerId)) {
-    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  }
-  if (activePointers.size >= 2) return;
-
+overlay.addEventListener('pointermove', (e) => {
   if (press && press.id === e.pointerId) {
     if (!press.dragging) {
       const moved = Math.hypot(e.clientX - press.x0, e.clientY - press.y0);
       if (moved <= (TAP_MOVE[press.type] ?? TAP_MOVE.mouse)) return; // still a tap
-      // Becomes a drag. Rotate from here on, so the globe doesn't jump by the slop.
+      // Becomes a drag. Turn from here on, so the globe doesn't jump by the slop.
       press.dragging = true;
-      prevX = e.clientX;
-      prevY = e.clientY;
-      hoveredGroup = null;
-      canvas.style.cursor = 'grabbing';
+      press.lx = e.clientX;
+      press.ly = e.clientY;
+      setHover(null);
+      overlay.style.cursor = 'grabbing';
       return;
     }
-    yawVel += e.clientX - prevX;
-    pitchVel += e.clientY - prevY;
-    prevX = e.clientX;
-    prevY = e.clientY;
+    // The point under the pointer follows it: 57.3 = degrees per radian.
+    const k = 57.3 / R;
+    view.lam -= (e.clientX - press.lx) * k;
+    view.phi = clamp(view.phi + (e.clientY - press.ly) * k, -85, 85);
+    press.lx = e.clientX;
+    press.ly = e.clientY;
+    dirty = true;
+    lastInput = performance.now();
     return;
   }
   if (e.pointerType === 'mouse' && !press) updateHover(e.clientX, e.clientY);
@@ -370,93 +432,83 @@ canvas.addEventListener('pointermove', (e) => {
 
 function endPress(e, cancelled) {
   activePointers.delete(e.pointerId);
-  if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
-
-  if (!press || press.id !== e.pointerId) return;
+  if (overlay.hasPointerCapture(e.pointerId)) overlay.releasePointerCapture(e.pointerId);
+  if (!press || press.id !== e.pointerId) {
+    if (!activePointers.size) held = false;
+    return;
+  }
   const p = press;
   press = null;
+  held = false;
+  lastInput = performance.now();
   // A tap: not cancelled, never moved past the slop. Pick where it started. Only
-  // touch has a time limit: there a long press is a different gesture, while a slow
-  // mouse or pen click is still a click.
+  // touch has a time limit: there a long press is a different gesture.
   const maxMs = p.type === 'touch' ? TAP_MAX_MS : Infinity;
   let opened = false;
   if (!cancelled && !p.dragging && performance.now() - p.t0 <= maxMs) {
-    const pin = pinAt(p.x0, p.y0, p.type);
-    if (pin) {
-      openPlace(pin.location);
+    const hit = hitAt(p.x0, p.y0);
+    if (hit) {
+      openPlace(hit.place.loc);
       opened = true;
     }
   }
-  // After opening the lightbox, drop the hover: moves over the overlay never reach
-  // the canvas, so the pin would otherwise stay enlarged behind it.
-  if (e.pointerType === 'mouse' && !opened) updateHover(e.clientX, e.clientY);
+  // After opening the lightbox, drop the hover: moves over the lightbox never
+  // reach the canvas, so the ring would otherwise stay behind it.
+  if (e.pointerType === 'mouse' && !opened && !cancelled) updateHover(e.clientX, e.clientY);
   else clearHover();
-  if (opened) lastPointerMouse = false; // no hover refresh until the mouse is back
 }
-canvas.addEventListener('pointerup', (e) => endPress(e, false));
-canvas.addEventListener('pointercancel', (e) => endPress(e, true));
+overlay.addEventListener('pointerup', (e) => endPress(e, false));
+overlay.addEventListener('pointercancel', (e) => endPress(e, true));
 // pointerleave only clears hover; it never ends a press (pointer capture keeps the
 // press on the canvas, and touch fires pointerleave right after pointerup).
-canvas.addEventListener('pointerleave', (e) => {
-  if (e.pointerType === 'mouse' && !press) {
-    clearHover();
-    lastPointerMouse = false;
-  }
-});
-// Coming back onto the canvas (for example after the lightbox closes): refresh hover.
-canvas.addEventListener('pointerenter', () => {
-  hoverStale = true;
+overlay.addEventListener('pointerleave', (e) => {
+  if (e.pointerType === 'mouse' && !press) clearHover();
 });
 
-canvas.addEventListener(
+overlay.addEventListener(
   'wheel',
   (e) => {
     if (e.ctrlKey) return; // page zoom (trackpad pinch, ctrl+scroll) stays with the browser
-    hoverStale = true; // the pins move under a still mouse
-    if (!pointerOnSphere(e.clientX, e.clientY)) return;
+    if (!onSphere(e.clientX, e.clientY)) return;
     e.preventDefault();
-    if (e.shiftKey) {
-      // Shift + scroll rolls the globe (the cross-browser fallback for the twist).
-      rollVel += (e.deltaX || e.deltaY) * 0.0015;
-      return;
-    }
-    yawVel += -e.deltaX;
-    pitchVel += -e.deltaY;
+    pause();
+    view.lam += e.deltaX * 0.1;
+    view.phi = clamp(view.phi - e.deltaY * 0.1, -85, 85);
+    dirty = true;
   },
   { passive: false },
 );
 
-function tick() {
-  let moving = false;
-  for (const g of pinGroups) g.scale.setScalar(g === hoveredGroup ? HOVER_SCALE : 1);
-
-  // Consume a fraction of the pending rotation/roll each frame: smooths noisy touch
-  // input and turns leftover motion into a gentle glide instead of a single-frame fling.
-  if (Math.abs(yawVel) > 0.01 || Math.abs(pitchVel) > 0.01) {
-    applyRotation(yawVel * rotDamp, pitchVel * rotDamp);
-    moving = true;
-  }
-  yawVel *= 1 - rotDamp;
-  pitchVel *= 1 - rotDamp;
-  rollVel = THREE.MathUtils.clamp(rollVel, -MAX_ROLL_VEL, MAX_ROLL_VEL);
-  if (Math.abs(rollVel) > 1e-5) {
-    applyRoll(rollVel * rotDamp);
-    moving = true;
-  }
-  rollVel *= 1 - rotDamp;
-
-  // Keep mouse hover on whatever pin is under the still mouse after the globe moved.
-  if (!press && lastPointerMouse && (hoverStale || moving)) {
-    updateHover(lastMouseX, lastMouseY);
-    hoverStale = false;
-  }
-
-  renderer.render(scene, camera);
-  requestAnimationFrame(tick);
-}
-tick();
-
-// Test hook: client-pixel positions of the visible pins (used by the tap test).
+// ---- Test hook ------------------------------------------------------------
+// For the Playwright checks in test-plan.md: client-pixel positions of the
+// visible pins and drawn names, the view, and setView to fix it for screenshots.
 window.__globe = {
-  pins: () => visiblePins().map((p) => ({ id: p.location.id, x: p.x, y: p.y, r: p.r, facing: p.facing })),
+  pins: () => {
+    const rect = overlay.getBoundingClientRect();
+    return pinsDrawn.map((p) => ({
+      id: p.place.loc.id,
+      x: rect.left + p.x,
+      y: rect.top + p.y,
+      r: 5,
+      facing: p.c,
+    }));
+  },
+  labels: () => {
+    const rect = overlay.getBoundingClientRect();
+    return named.map((l) => ({
+      id: l.place.loc.id,
+      x: rect.left + l.x,
+      y: rect.top + l.y,
+      w: l.w,
+      h: l.h,
+      alpha: l.alpha,
+    }));
+  },
+  view: () => ({ lam: view.lam, phi: view.phi }),
+  setView: (lam, phi) => {
+    view.lam = lam;
+    view.phi = phi;
+    pause();
+    dirty = true;
+  },
 };
