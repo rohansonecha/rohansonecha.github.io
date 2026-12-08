@@ -60,4 +60,4 @@ if (history.state && 'place' in history.state) {
   if (first) history.pushState({ place: first.id }, '', placeUrl(first));
 }
 setTitle(first);
-if (first) lightbox.open(first);
+if (first) lightbox.ready.then(() => { if (placeFromPath(window.location.pathname) === first) lightbox.open(first); });

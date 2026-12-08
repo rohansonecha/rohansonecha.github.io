@@ -30,7 +30,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 return super().do_GET()
         elif target.is_file():
             return super().do_GET()
-        elif target.with_name(target.name + '.html').is_file():
+        elif not parts.path.endswith('/') and target.with_name(target.name + '.html').is_file():
             self.path = '/' + rel + '.html'
             return super().do_GET()
         body = (ROOT / '404.html').read_bytes()

@@ -55,7 +55,7 @@ probe.src = 'data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+
 
 // If the lightbox opened before these were ready, its preloads were JPEGs:
 // redo them as WebP. The photo on screen stays the JPEG it already loaded.
-const ready = Promise.all([dimsLoaded, webpChecked]);
+export const ready = Promise.all([dimsLoaded, webpChecked]);
 ready.then(() => { if (location) preloadNeighbours(); });
 
 function variantPath(path, size) {
