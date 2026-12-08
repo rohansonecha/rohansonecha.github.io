@@ -43,9 +43,9 @@ function readTheme() {
 let theme = readTheme();
 darkQuery.addEventListener('change', () => {
   theme = readTheme();
-  // cobe bakes its colours in at creation: rebuild it on the next frame.
-  globe?.destroy();
-  globe = null;
+  // cobe wraps its canvas in a div when created and destroy() does not undo
+  // that, so cobe is never destroyed and recreated: update its colours instead.
+  globe?.update(cobeColors());
   dirty = true;
 });
 
@@ -98,13 +98,26 @@ import(COBE_URL)
 
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
 
+// The theme-dependent part of cobe's config, used at creation and on a theme change.
+function cobeColors() {
+  const dark = theme.dark;
+  return {
+    dark: dark ? 1 : 0,
+    mapBrightness: dark ? 5 : 6,
+    // A base colour of 2 saturates cobe's pow(i, .4) edge shading so the
+    // sphere stays flat until the last pixels.
+    baseColor: dark ? [0.3, 0.3, 0.3] : [2, 2, 2],
+    glowColor: rgb(theme.bg),
+    markerColor: rgb(theme.red),
+  };
+}
+
 // cobe uses the same orthographic view as the overlay: phi = 3π/2 − centre
 // longitude, theta = centre latitude. Its sphere radius is 0.8 × scale × H/2,
 // so scale = 2R / (0.8 H).
 function syncCobe(R, W, H, dpr) {
   if (!createGlobe) return;
   if (!globe) {
-    const dark = theme.dark;
     globe = createGlobe(dotsCanvas, {
       devicePixelRatio: dpr,
       width: W,
@@ -112,24 +125,20 @@ function syncCobe(R, W, H, dpr) {
       phi: 0,
       theta: 0,
       scale: 1,
-      dark: dark ? 1 : 0,
+      ...cobeColors(),
       // No edge fading: diffuse ~0 keeps dots full strength to the rim (0 itself
-      // falls back to cobe's default of 1). A base colour of 2 saturates cobe's
-      // pow(i, .4) edge shading so the sphere stays flat until the last pixels.
+      // falls back to cobe's default of 1).
       diffuse: 0.01,
       mapSamples: 16000,
-      mapBrightness: dark ? 5 : 6,
       mapBaseBrightness: 0,
-      baseColor: dark ? [0.3, 0.3, 0.3] : [2, 2, 2],
-      glowColor: rgb(theme.bg),
-      markerColor: rgb(theme.red),
       markerElevation: 0,
       // Marker size grows with the number of photos.
       markers: places.map((p) => ({ location: [p.lat, p.lng], size: 0.014 + 0.0035 * Math.sqrt(p.n) })),
     });
     cobeSize = W + 'x' + H + '@' + dpr;
     // cobe uploads its land map in an image onload and does not redraw then.
-    for (const t of [100, 400, 1200]) setTimeout(() => { dirty = true; }, t);
+    // Without the spin (reduced motion) nothing else redraws, so ask until 5 s.
+    for (const t of [100, 400, 1200, 2500, 5000]) setTimeout(() => { dirty = true; }, t);
   }
   const u = { phi: 1.5 * Math.PI - view.lam * D, theta: view.phi * D, scale: (2 * R) / (0.8 * H) };
   const size = W + 'x' + H + '@' + dpr;
@@ -202,14 +211,13 @@ function render() {
     }
   }
 
-  // Names: greedy placement, hovered first, then the places with most photos.
-  // Each tries six spots around its pin; a name with no free spot is skipped.
+  // Names: greedy placement, the places with most photos first. Each tries six
+  // spots around its pin; a name with no free spot is skipped. Hover only
+  // restyles a name, so the layout does not shift under the mouse.
   ctx.font = LABEL_FONT;
   ctx.textBaseline = 'top';
   named = [];
-  const order = [...pinsDrawn].sort(
-    (a, b) => (b.place === hovered) - (a.place === hovered) || b.place.n - a.place.n,
-  );
+  const order = [...pinsDrawn].sort((a, b) => b.place.n - a.place.n);
   for (const pin of order) {
     const label = pin.place.name;
     const w = ctx.measureText(label).width;
@@ -271,6 +279,8 @@ function frame() {
   const now = performance.now();
   // While a photo is open, hold the globe still; the idle timer starts after it closes.
   if (!lightboxEl.hasAttribute('inert')) pause();
+  // Hold the globe still under a hovered name or pin, so it stays under the cursor.
+  if (hovered) pause();
   if (!auto && !fly && !held && now - lastInput > IDLE_MS) resume(now);
   if (fly) {
     const t = Math.min(1, (now - fly.t0) / RETURN_MS);
@@ -308,6 +318,7 @@ function watchDpr() {
 watchDpr();
 // Names are measured with the web font: redraw once it has loaded.
 document.fonts.load(LABEL_FONT).then(() => { dirty = true; });
+window.addEventListener('load', () => { dirty = true; });
 requestAnimationFrame(frame);
 
 // ---- Input ----------------------------------------------------------------
@@ -344,11 +355,15 @@ function setHover(place) {
   dirty = true;
 }
 
+// Hover counts as input: a mouse moving over the globe pauses the spin, which
+// resumes IDLE_MS after it stops or leaves (and frame() holds it while hovered).
 function updateHover(clientX, clientY) {
   const hit = hitAt(clientX, clientY);
   setHover(hit ? hit.place : null);
+  const sphere = onSphere(clientX, clientY);
+  if (hit || sphere) pause();
   if (hit) overlay.style.cursor = 'pointer';
-  else overlay.style.cursor = onSphere(clientX, clientY) ? 'grab' : 'default';
+  else overlay.style.cursor = sphere ? 'grab' : 'default';
 }
 
 function clearHover() {
@@ -456,6 +471,7 @@ overlay.addEventListener(
     if (!onSphere(e.clientX, e.clientY)) return;
     e.preventDefault();
     pause();
+    fly = null; // stop an ease back to the standard tilt
     view.lam += e.deltaX * 0.1;
     view.phi = clamp(view.phi - e.deltaY * 0.1, -85, 85);
     dirty = true;
@@ -464,7 +480,8 @@ overlay.addEventListener(
 );
 
 // ---- Test hook ------------------------------------------------------------
-// Client-pixel positions of the visible pins and drawn names, and the view.
+// For the Playwright checks in test-plan.md: client-pixel positions of the
+// visible pins and drawn names, the view, and setView to fix it for screenshots.
 window.__globe = {
   pins: () => {
     const rect = overlay.getBoundingClientRect();
