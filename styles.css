@@ -359,7 +359,12 @@ body.blog-page header {
   border-radius: 6px;
   color: var(--fg);
   text-decoration: none;
-  transition: border-color 0.15s;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .post-link {
+    transition: border-color 0.15s;
+  }
 }
 
 .post-link:hover {
@@ -379,9 +384,9 @@ body.blog-page header {
   border-radius: 3px;
 }
 
-@media (min-width: 561px) {
+@media (min-width: 600px) {
   .post-link:has(.post-cover) {
-    grid-template-columns: 1fr minmax(0, 15rem);
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
     gap: 2rem;
   }
 }
