@@ -284,8 +284,6 @@ body.globe-page {
   background: var(--bg);
   font-family: "Cormorant Garamond", Georgia, serif;
   font-size: 1.125rem;
-  border: 1px solid var(--border);
-  border-radius: 6px;
 }
 
 .site-menu[hidden] {
