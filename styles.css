@@ -405,7 +405,7 @@ body.blog-page .site-menu {
   }
 }
 
-@media (max-width: 35.999rem) {
+@media (width < 36rem) {
   .post-cover {
     grid-row: 1;
   }
