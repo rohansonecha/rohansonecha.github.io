@@ -10,10 +10,17 @@ const BORDERS_URL =
 
 const canvas = document.getElementById('globe');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
+// View angle across the canvas's SHORTER side. A PerspectiveCamera's fov is
+// vertical, so on portrait canvases we widen it until this angle spans the width.
+// That keeps the whole globe on screen at any aspect ratio.
+const FIT_FOV = 45;
+function fovForAspect(aspect) {
+  if (aspect >= 1) return FIT_FOV;
+  const half = (FIT_FOV * Math.PI) / 360;
+  return (2 * Math.atan(Math.tan(half) / aspect) * 180) / Math.PI;
+}
+const camera = new THREE.PerspectiveCamera(FIT_FOV, 1, 0.1, 100);
 camera.position.set(0, 0, 2.6);
 
 const MIN_Z = 1.05;
@@ -160,12 +167,20 @@ for (const loc of locations) {
 function resize() {
   const w = canvas.clientWidth;
   const h = canvas.clientHeight;
+  if (!w || !h) return; // hidden or not laid out yet
+  // Re-read every time: devicePixelRatio changes when the window moves to another
+  // monitor or the browser zoom changes.
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
+  camera.fov = fovForAspect(camera.aspect);
   camera.updateProjectionMatrix();
 }
 resize();
 window.addEventListener('resize', resize);
+// Also catches canvas size changes that fire no window resize (mobile URL bar,
+// some orientation changes).
+new ResizeObserver(resize).observe(canvas);
 
 globe.quaternion.setFromEuler(new THREE.Euler(0.35, -0.6, 0));
 
