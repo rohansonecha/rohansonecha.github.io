@@ -23,21 +23,15 @@ function fovForAspect(aspect) {
 const camera = new THREE.PerspectiveCamera(FIT_FOV, 1, 0.1, 100);
 camera.position.set(0, 0, 2.6);
 
-const MIN_Z = 1.05;
-const MAX_Z = 5;
-
-// Input is decoupled from rendering: gestures feed a target zoom / pending velocities,
-// and each frame the camera eases toward them. This is what keeps motion smooth instead
-// of snapping to raw touch deltas. Lower = smoother but laggier.
-const ZOOM_EASE = 0.18;
+// Input is decoupled from rendering: gestures feed pending rotation velocities, and
+// each frame the globe consumes a fraction of them. This is what keeps motion smooth
+// instead of snapping to raw touch deltas. Lower = smoother but laggier.
 const ROT_DAMP = 0.3;
-// prefers-reduced-motion: apply zoom and rotation in the same frame, with no
-// easing or glide afterwards. Input still works; only the animation is removed.
+// prefers-reduced-motion: apply rotation in the same frame, with no easing or glide
+// afterwards. Input still works; only the animation is removed.
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-let zoomEase = ZOOM_EASE;
 let rotDamp = ROT_DAMP;
 function setMotion() {
-  zoomEase = reducedMotion.matches ? 1 : ZOOM_EASE;
   rotDamp = reducedMotion.matches ? 1 : ROT_DAMP;
 }
 setMotion();
@@ -245,7 +239,7 @@ function visiblePins() {
 }
 
 // Nearest visible pin to a client point, or null. Tolerance grows with the pin's
-// on-screen size so big (zoomed-in) heads are hittable across their whole face.
+// on-screen size so big (hovered) heads are hittable across their whole face.
 function pinAt(clientX, clientY, pointerType) {
   const base = HIT_RADIUS[pointerType] ?? HIT_RADIUS.mouse;
   let best = null;
@@ -260,19 +254,12 @@ function pinAt(clientX, clientY, pointerType) {
   return best;
 }
 
-// Direction (from globe center) of the sphere point under a screen position, or null.
-function sphereHitDir(clientX, clientY) {
-  setRayFromClient(clientX, clientY);
-  const hits = raycaster.intersectObject(sphere);
-  return hits.length ? hits[0].point.clone().normalize() : null;
-}
-
 // The current single-pointer press: { id, type, x0, y0, t0, dragging }. It stays a
 // tap (globe does not move) until it travels more than TAP_MOVE px.
 let press = null;
 let hoveredGroup = null;
 // Last mouse position over the canvas, so hover can follow pins that move under a
-// still mouse (wheel, zoom, glide). hoverStale forces one refresh on the next frame.
+// still mouse (wheel, glide). hoverStale forces one refresh on the next frame.
 let lastPointerMouse = false;
 let lastMouseX = 0;
 let lastMouseY = 0;
@@ -281,48 +268,17 @@ let prevX = 0;
 let prevY = 0;
 
 // Smoothed motion state — written by input handlers, consumed each frame in tick().
-let targetZ = camera.position.z;
-let zoomFocusX = 0;
-let zoomFocusY = 0;
 let yawVel = 0;
 let pitchVel = 0;
 let rollVel = 0;
 
 const activePointers = new Map();
-let pinching = false;
-let pinchStartDist = 0;
-let pinchStartZ = 0;
-let pinchPrevAngle = 0;
-
-function pinchDistance() {
-  const pts = [...activePointers.values()];
-  return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-}
-
-function pinchMidpoint() {
-  const pts = [...activePointers.values()];
-  return { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
-}
-
-function pinchAngle() {
-  const pts = [...activePointers.values()];
-  return Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x);
-}
 
 const ROTATE_SPEED = 0.005;
-// Camera-to-surface distance at the default zoom (2.6). Drag/scroll rotation is
-// scaled relative to this so the surface tracks the cursor at the same on-screen
-// rate at any zoom — otherwise a fixed angle whips the view around when zoomed in.
-const REF_SURFACE_DIST = 2.6 - RADIUS * globe.scale.x;
-
-// How much pins grow as you zoom in: 0 = constant on-screen size, 1 = glued to the globe.
-const PIN_ZOOM_GROWTH = 0.25;
 
 function applyRotation(dx, dy) {
-  const surfaceDist = Math.max(camera.position.z - RADIUS * globe.scale.x, 0.05);
-  const speed = ROTATE_SPEED * (surfaceDist / REF_SURFACE_DIST);
-  const qYaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), dx * speed);
-  const qPitch = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), dy * speed);
+  const qYaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), dx * ROTATE_SPEED);
+  const qPitch = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), dy * ROTATE_SPEED);
   globe.quaternion.premultiply(qYaw).premultiply(qPitch);
 }
 
@@ -348,18 +304,24 @@ function clearHover() {
 
 canvas.addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'mouse' && e.button !== 0) return; // left button only
+  // A second finger anywhere on the canvas (even off the sphere) starts a page pinch:
+  // drop the first finger's press so it neither taps nor rotates.
+  if (e.pointerType === 'touch' && press && press.id !== e.pointerId) {
+    press = null;
+    yawVel = 0;
+    pitchVel = 0;
+    return;
+  }
   const pinUnder = pinAt(e.clientX, e.clientY, e.pointerType);
   if (!pinUnder && !pointerOnSphere(e.clientX, e.clientY)) return;
   activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
   if (activePointers.size >= 2) {
-    pinching = true;
-    press = null; // a second finger turns any tap into a pinch
+    // Two fingers belong to the browser's page pinch-zoom (touch-action: pinch-zoom).
+    // Drop the press so the globe neither taps nor rotates.
+    press = null;
     yawVel = 0;
     pitchVel = 0;
-    pinchStartDist = pinchDistance();
-    pinchStartZ = targetZ;
-    pinchPrevAngle = pinchAngle();
     canvas.style.cursor = 'default';
     return;
   }
@@ -383,27 +345,7 @@ canvas.addEventListener('pointermove', (e) => {
   if (activePointers.has(e.pointerId)) {
     activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   }
-
-  if (pinching && activePointers.size >= 2) {
-    const d = pinchDistance();
-    const ang = pinchAngle();
-    // Absolute zoom from the gesture start — stable, so a single noisy frame can't
-    // compound into a runaway zoom the way a per-frame ratio can. 8px guards div-by-tiny.
-    if (pinchStartDist > 8 && d > 8) {
-      targetZ = THREE.MathUtils.clamp(pinchStartZ * (pinchStartDist / d), MIN_Z, MAX_Z);
-      const mid = pinchMidpoint();
-      zoomFocusX = mid.x;
-      zoomFocusY = mid.y;
-    }
-    let dAng = ang - pinchPrevAngle;
-    if (dAng > Math.PI) dAng -= 2 * Math.PI;
-    else if (dAng < -Math.PI) dAng += 2 * Math.PI;
-    // Only roll from a deliberate twist; ignore large per-frame jumps from touch noise
-    // or finger re-indexing, which otherwise fling the globe around the view axis.
-    if (Math.abs(dAng) < 0.25) rollVel += -dAng;
-    pinchPrevAngle = ang;
-    return;
-  }
+  if (activePointers.size >= 2) return;
 
   if (press && press.id === e.pointerId) {
     if (!press.dragging) {
@@ -429,16 +371,6 @@ canvas.addEventListener('pointermove', (e) => {
 function endPress(e, cancelled) {
   activePointers.delete(e.pointerId);
   if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
-
-  if (pinching) {
-    if (activePointers.size < 2) {
-      pinching = false;
-      pinchStartDist = 0;
-      // Don't fall through into a single-finger drag; require a fresh press.
-      press = null;
-    }
-    return;
-  }
 
   if (!press || press.id !== e.pointerId) return;
   const p = press;
@@ -479,16 +411,8 @@ canvas.addEventListener('pointerenter', () => {
 canvas.addEventListener(
   'wheel',
   (e) => {
+    if (e.ctrlKey) return; // page zoom (trackpad pinch, ctrl+scroll) stays with the browser
     hoverStale = true; // the pins move under a still mouse
-    if (e.ctrlKey) {
-      // Trackpad pinch (and ctrl+scroll) arrive as wheel events — zoom the globe
-      // toward the cursor instead of letting the browser page-zoom.
-      e.preventDefault();
-      targetZ = THREE.MathUtils.clamp(targetZ * Math.exp(e.deltaY * 0.01), MIN_Z, MAX_Z);
-      zoomFocusX = e.clientX;
-      zoomFocusY = e.clientY;
-      return;
-    }
     if (!pointerOnSphere(e.clientX, e.clientY)) return;
     e.preventDefault();
     if (e.shiftKey) {
@@ -502,45 +426,9 @@ canvas.addEventListener(
   { passive: false },
 );
 
-// Safari reports the trackpad two-finger twist as GestureEvents (Chrome/Firefox fire
-// nothing for it — they use Shift+scroll above). Read only the rotation here; zoom
-// still flows through the ctrl+wheel path so the two gestures don't fight.
-let gesturePrevRotation = 0;
-canvas.addEventListener('gesturestart', (e) => {
-  e.preventDefault();
-  gesturePrevRotation = e.rotation;
-});
-canvas.addEventListener('gesturechange', (e) => {
-  e.preventDefault();
-  rollVel += (-(e.rotation - gesturePrevRotation) * Math.PI) / 180;
-  gesturePrevRotation = e.rotation;
-});
-canvas.addEventListener('gestureend', (e) => e.preventDefault());
-
 function tick() {
   let moving = false;
-  // Ease the camera toward the target zoom, keeping the focal point pinned on screen.
-  if (Math.abs(targetZ - camera.position.z) > 1e-4) {
-    moving = true;
-    const before = sphereHitDir(zoomFocusX, zoomFocusY);
-    camera.position.z += (targetZ - camera.position.z) * zoomEase;
-    camera.updateMatrixWorld();
-    if (before) {
-      const after = sphereHitDir(zoomFocusX, zoomFocusY);
-      // Re-center only when the focal point barely moves. Near the globe's limb the hit
-      // direction swings wildly and setFromUnitVectors can flip ~180° around the view
-      // axis — that was the rogue spin while zooming. Skip the correction there.
-      if (after && before.dot(after) > 0.99) {
-        globe.quaternion.premultiply(new THREE.Quaternion().setFromUnitVectors(before, after));
-      }
-    }
-  }
-
-  // Pins hold a constant on-screen size when zoomed out, then grow modestly once you
-  // zoom past the default — enough to read each marker without fully re-clustering them.
-  const cs = Math.max(camera.position.z - RADIUS * globe.scale.x, 0.01) / REF_SURFACE_DIST;
-  const pinScale = THREE.MathUtils.clamp(cs < 1 ? Math.pow(cs, 1 - PIN_ZOOM_GROWTH) : cs, 0.05, 3);
-  for (const g of pinGroups) g.scale.setScalar(g === hoveredGroup ? pinScale * HOVER_SCALE : pinScale);
+  for (const g of pinGroups) g.scale.setScalar(g === hoveredGroup ? HOVER_SCALE : 1);
 
   // Consume a fraction of the pending rotation/roll each frame: smooths noisy touch
   // input and turns leftover motion into a gentle glide instead of a single-frame fling.
