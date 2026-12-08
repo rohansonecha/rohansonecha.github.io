@@ -21,7 +21,7 @@ function placeUrl(loc) {
 }
 
 function setTitle(loc) {
-  document.title = loc ? `${loc.name} · Travel · ${SITE}` : `Travel · ${SITE}`;
+  document.title = loc ? `${SITE} · Travel · ${loc.name}` : `${SITE} · Travel`;
 }
 
 // Open a place from a pin or the Places list: add a history entry for it.

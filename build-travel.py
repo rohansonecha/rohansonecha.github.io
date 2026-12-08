@@ -38,12 +38,12 @@ def render(template, title, description, path):
 
 def pages():
     template = (ROOT / 'travel.template.html').read_text()
-    globe = render(template, f'Travel · {SITE}',
+    globe = render(template, f'{SITE} · Travel',
                    f'Photos by {SITE}, pinned on a globe.', '/travel')
     out = {'index.html': globe, 'travel.html': globe, 'travel/index.html': globe}
     for pid, name in places():
         out[f'travel/{pid}.html'] = render(
-            template, f'{name} · Travel · {SITE}',
+            template, f'{SITE} · Travel · {name}',
             f'Photos from {name} by {SITE}.', f'/travel/{pid}')
     return out
 
