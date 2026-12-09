@@ -521,25 +521,26 @@ function unproject(x, y) {
   return [lng, lat];
 }
 
-// Set the zoom, keeping the map point under canvas point (x, y) in place. After
-// the zoom, turn the globe by small drags until that point is back under (x, y);
-// each drag undershoots, so it repeats until the point is within 0.01 px.
+// Turn the globe until map point [lng, lat] lies under canvas point (x, y). Each
+// drag undershoots, so it repeats until the point is within 0.01 px.
+function turnTo(anchor, x, y) {
+  const k = 57.3 / (R * zoom);
+  for (let i = 0; i < 50; i++) {
+    const [px, py] = project(R * zoom, cx, cy)(anchor[0], anchor[1]);
+    if (Math.abs(x - px) < 0.01 && Math.abs(y - py) < 0.01) break;
+    view.lam -= (x - px) * k;
+    view.phi = clamp(view.phi + (y - py) * k, -85, 85);
+  }
+}
+
+// Set the zoom, keeping the map point under canvas point (x, y) in place.
 function zoomAt(z, x, y) {
-  const z0 = zoom;
   const z1 = clamp(z, ZOOM_MIN, ZOOM_MAX);
   pause();
-  if (z1 === z0 || !R) return;
+  if (z1 === zoom || !R) return;
   const anchor = unproject(x, y);
   zoom = z1;
-  if (anchor) {
-    const k = 57.3 / (R * z1);
-    for (let i = 0; i < 50; i++) {
-      const [px, py] = project(R * z1, cx, cy)(anchor[0], anchor[1]);
-      if (Math.abs(x - px) < 0.01 && Math.abs(y - py) < 0.01) break;
-      view.lam -= (x - px) * k;
-      view.phi = clamp(view.phi + (y - py) * k, -85, 85);
-    }
-  }
+  if (anchor) turnTo(anchor, x, y);
   dirty = true;
 }
 
@@ -600,7 +601,7 @@ function clearHover() {
 let press = null;
 const activePointers = new Set();
 const touches = new Map(); // touch pointer id -> { x, y } client px, anywhere on the canvas
-let pinch = null; // two-finger zoom: { d0, z0 }
+let pinch = null; // two-finger zoom: { d0, z0, anchor: [lng, lat] under the start midpoint, or null }
 const touchPair = () => [...touches.values()].slice(0, 2);
 
 overlay.addEventListener('pointerdown', (e) => {
@@ -613,7 +614,8 @@ overlay.addEventListener('pointerdown', (e) => {
       press = null;
       if (touches.size === 2) {
         const [a, b] = touchPair();
-        pinch = { d0: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), z0: zoom };
+        const [mx, my] = toCanvas((a.x + b.x) / 2, (a.y + b.y) / 2);
+        pinch = { d0: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), z0: zoom, anchor: unproject(mx, my) };
         held = true;
         pause();
       }
@@ -643,7 +645,10 @@ overlay.addEventListener('pointermove', (e) => {
     if (pinch && touches.size >= 2) {
       const [a, b] = touchPair();
       const [x, y] = toCanvas((a.x + b.x) / 2, (a.y + b.y) / 2);
-      zoomAt(pinch.z0 * (Math.hypot(a.x - b.x, a.y - b.y) / pinch.d0), x, y);
+      zoom = clamp(pinch.z0 * (Math.hypot(a.x - b.x, a.y - b.y) / pinch.d0), ZOOM_MIN, ZOOM_MAX);
+      if (pinch.anchor) turnTo(pinch.anchor, x, y); // the start point stays under the fingers
+      pause();
+      dirty = true;
       return;
     }
   }
