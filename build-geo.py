@@ -4,14 +4,15 @@
 land:    every polygon ring of ne_110m_land (outer rings and holes)
 borders: every line of ne_110m_admin_0_boundary_lines_land
 Each ring/line is a flat list [lng0, lat0, lng1, lat1, ...] of integers in tenths
-of a degree. Run once; re-run only to change the source data.
+of a degree. Source pinned to Natural Earth tag v5.1.2, so a re-run gives the
+same file. Run once; re-run only to change the source data.
 """
 import json
 import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-BASE = 'https://cdn.jsdelivr.net/gh/nvkelso/natural-earth-vector@master/geojson/'
+BASE = 'https://cdn.jsdelivr.net/gh/nvkelso/natural-earth-vector@v5.1.2/geojson/'
 
 
 def load(name):

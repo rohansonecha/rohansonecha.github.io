@@ -42,7 +42,17 @@ const darkQuery = matchMedia('(prefers-color-scheme: dark)');
 function readTheme() {
   const css = getComputedStyle(document.documentElement);
   const v = (name) => css.getPropertyValue(name).trim();
-  return { bg: v('--bg'), fg: v('--fg'), border: v('--border'), red: v('--globe-red'), land: v('--globe-land'), line: v('--globe-line') };
+  return { bg: v('--bg'), fg: v('--fg'), border: v('--border'), red: v('--globe-red'), landRgb: toRgb(v('--globe-land')), line: v('--globe-line') };
+}
+// Any CSS colour -> [r, g, b] in 0..1, resolved by painting one pixel.
+function toRgb(color) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 1;
+  const x = c.getContext('2d', { willReadFrequently: true });
+  x.fillStyle = color;
+  x.fillRect(0, 0, 1, 1);
+  const [r, g, b] = x.getImageData(0, 0, 1, 1).data;
+  return [r / 255, g / 255, b / 255];
 }
 let theme = readTheme();
 darkQuery.addEventListener('change', () => {
@@ -211,7 +221,11 @@ function createLand(canvas) {
 
   canvas.addEventListener('webglcontextlost', (e) => e.preventDefault());
   canvas.addEventListener('webglcontextrestored', () => {
-    init();
+    try {
+      init();
+    } catch (err) {
+      console.error(err); // land stays empty; the overlay still works
+    }
     dirty = true;
   });
   init();
@@ -221,8 +235,8 @@ function createLand(canvas) {
       rings = landRings;
       upload();
     },
-    // Fill the land for the current view. R, cx, cy, W, H in CSS px.
-    draw(R, cx, cy, W, H, dpr, color) {
+    // Fill the land for the current view. R, cx, cy, W, H in CSS px; rgb in 0..1.
+    draw(R, cx, cy, W, H, dpr, rgb) {
       const w = Math.round(W * dpr);
       const h = Math.round(H * dpr);
       if (canvas.width !== w || canvas.height !== h) {
@@ -236,8 +250,17 @@ function createLand(canvas) {
       gl.uniform2f(u.uCenter, cx * dpr, (H - cy) * dpr);
       gl.uniform1f(u.uR, R * dpr);
       gl.uniform2f(u.uView, view.lam * D, view.phi * D);
-      gl.uniform3f(u.uColor, ...[1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16) / 255));
+      gl.uniform3f(u.uColor, ...rgb);
+      // Shade only the sphere's bounding box: pixels outside it would be
+      // discarded anyway. gl_FragCoord stays in canvas coordinates.
+      const x0 = clamp(Math.floor((cx - R) * dpr), 0, w);
+      const y0 = clamp(Math.floor((H - cy - R) * dpr), 0, h);
+      const x1 = clamp(Math.ceil((cx + R) * dpr), 0, w);
+      const y1 = clamp(Math.ceil((H - cy + R) * dpr), 0, h);
+      gl.enable(gl.SCISSOR_TEST);
+      gl.scissor(x0, y0, x1 - x0, y1 - y0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.disable(gl.SCISSOR_TEST);
     },
   };
 }
@@ -280,7 +303,7 @@ function render() {
   cx = W / 2;
   cy = H / 2;
   const P = project(R, cx, cy);
-  land?.draw(R, cx, cy, W, H, dpr, theme.land);
+  land?.draw(R, cx, cy, W, H, dpr, theme.landRgb);
 
   // Country borders: hairlines on the front of the sphere only.
   if (borders.length) {
@@ -620,8 +643,8 @@ overlay.addEventListener(
 
 // ---- Test hook ------------------------------------------------------------
 // For the Playwright checks in test-plan.md: client-pixel positions of the
-// visible pins and drawn names, the view, setView to fix it, and project to find
-// a map point on screen.
+// visible pins and drawn names, the view, setView to fix it, project to find
+// a map point on screen, and loseLand to test WebGL context loss.
 window.__globe = {
   pins: () => {
     const rect = overlay.getBoundingClientRect();
@@ -656,5 +679,13 @@ window.__globe = {
     view.phi = phi;
     pause();
     dirty = true;
+  },
+  // Lose the land layer's WebGL context and restore it 100 ms later.
+  loseLand: () => {
+    if (!land) return;
+    const ext = landCanvas.getContext('webgl')?.getExtension('WEBGL_lose_context');
+    if (!ext) return;
+    ext.loseContext();
+    setTimeout(() => ext.restoreContext(), 100);
   },
 };
