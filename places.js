@@ -1,6 +1,6 @@
 // Keyboard / screen-reader path to the places: one button per location that opens
 // the same lightbox as clicking its pin on the globe. Separate from globe.js so it
-// still works if WebGL or the cobe CDN fails.
+// still works if WebGL fails or the map data does not load.
 import { locations } from './locations.js';
 import { openPlace } from './travel-route.js';
 
