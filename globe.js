@@ -1,10 +1,13 @@
 import { locations } from './locations.js';
 import { openPlace } from './travel-route.js';
 
-// Two stacked canvases: cobe (WebGL, #globe-dots) draws the dotted land and the red
-// markers; the 2D overlay on top (#globe) draws the ring, the place names and the
-// hover ring, and takes all input. Both use the same orthographic view.
-const COBE_URL = 'https://cdn.jsdelivr.net/npm/cobe@2.0.1/dist/index.esm.js';
+// Two stacked canvases: #globe-land (WebGL) fills the land; the 2D overlay on
+// top (#globe) draws the country borders, the ring, the red pins and the place
+// names, and takes all input. Both use the same orthographic view.
+const GEO_URL = 'assets/geo-110m.json'; // made by build-geo.py
+const MASK_W = 2048; // land mask, equirectangular: x = longitude, y = latitude
+const MASK_H = 1024;
+const PIN_R = 3.2; // red pin radius, CSS px
 
 const D = Math.PI / 180;
 const SCALE = 0.84; // sphere diameter as a share of the canvas's shorter side
@@ -29,7 +32,7 @@ const places = locations.map((loc) => ({
 }));
 
 const overlay = document.getElementById('globe');
-const dotsCanvas = document.getElementById('globe-dots');
+const landCanvas = document.getElementById('globe-land');
 const ctx = overlay.getContext('2d');
 
 // ---- Theme ----------------------------------------------------------------
@@ -39,14 +42,21 @@ const darkQuery = matchMedia('(prefers-color-scheme: dark)');
 function readTheme() {
   const css = getComputedStyle(document.documentElement);
   const v = (name) => css.getPropertyValue(name).trim();
-  return { bg: v('--bg'), fg: v('--fg'), border: v('--border'), red: v('--globe-red'), dark: darkQuery.matches };
+  return { bg: v('--bg'), fg: v('--fg'), border: v('--border'), red: v('--globe-red'), landRgb: toRgb(v('--globe-land')), line: v('--globe-line') };
+}
+// Any CSS colour -> [r, g, b] in 0..1, resolved by painting one pixel.
+function toRgb(color) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 1;
+  const x = c.getContext('2d', { willReadFrequently: true });
+  x.fillStyle = color;
+  x.fillRect(0, 0, 1, 1);
+  const [r, g, b] = x.getImageData(0, 0, 1, 1).data;
+  return [r / 255, g / 255, b / 255];
 }
 let theme = readTheme();
 darkQuery.addEventListener('change', () => {
   theme = readTheme();
-  // cobe wraps its canvas in a div when created and destroy() does not undo
-  // that, so cobe is never destroyed and recreated: update its colours instead.
-  globe?.update(cobeColors());
   dirty = true;
 });
 
@@ -96,70 +106,170 @@ function project(R, cx, cy) {
   };
 }
 
-// ---- cobe -----------------------------------------------------------------
-let createGlobe = null;
-let globe = null;
-let cobeSize = '';
-import(COBE_URL)
-  .then((m) => {
-    createGlobe = m.default;
+// ---- Map data -------------------------------------------------------------
+// Land rings feed the land mask; border lines are drawn on the overlay. Each is
+// a flat [lng, lat, ...] list in tenths of a degree.
+let borders = [];
+fetch(GEO_URL)
+  .then((r) => {
+    if (!r.ok) throw new Error(`${GEO_URL}: ${r.status}`);
+    return r.json();
+  })
+  .then((geo) => {
+    borders = geo.borders;
+    land?.setLand(geo.land);
     dirty = true;
   })
-  .catch((err) => console.error(err)); // the overlay (ring, names, taps) still works
+  .catch((err) => console.error(err)); // ring, pins, names and taps still work
 
-const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+// ---- Land layer (WebGL) ---------------------------------------------------
+// Each pixel inside the sphere is turned back into (lat, lng) with the inverse
+// of project() and looked up in an equirectangular land mask. A per-pixel lookup
+// cannot swap land and sea at the horizon, as a clipped polygon fill can.
+const VERT = 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}';
+const FRAG = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform sampler2D uMask;
+uniform vec2 uCenter; // sphere centre, device px from the bottom-left
+uniform float uR;     // sphere radius, device px
+uniform vec2 uView;   // centre longitude, centre latitude (radians)
+uniform vec3 uColor;  // land colour
+const float PI = 3.141592653589793;
+void main() {
+  vec2 d = (gl_FragCoord.xy - uCenter) / uR; // y up, as in project()
+  float q = dot(d, d);
+  if (q >= 1.0) discard;
+  float cc = sqrt(1.0 - q);
+  float s0 = sin(uView.y);
+  float c0 = cos(uView.y);
+  float lat = asin(clamp(cc * s0 + d.y * c0, -1.0, 1.0));
+  float lng = uView.x + atan(d.x, cc * c0 - d.y * s0);
+  vec2 uv = vec2(fract((lng + PI) / (2.0 * PI)), (0.5 * PI - lat) / PI);
+  float a = texture2D(uMask, uv).r;
+  gl_FragColor = vec4(uColor * a, a);
+}`;
 
-// The theme-dependent part of cobe's config, used at creation and on a theme change.
-function cobeColors() {
-  const dark = theme.dark;
+function createLand(canvas) {
+  let gl = null;
+  let prog = null;
+  let tex = null;
+  let rings = null; // kept to rebuild the texture after a lost context
+  const u = {};
+
+  function shader(type, src) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    return s;
+  }
+
+  function init() {
+    gl = canvas.getContext('webgl', { premultipliedAlpha: true, antialias: false });
+    if (!gl) throw new Error('WebGL unavailable: the globe draws without land');
+    prog = gl.createProgram();
+    gl.attachShader(prog, shader(gl.VERTEX_SHADER, VERT));
+    gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, FRAG));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+    gl.useProgram(prog);
+    for (const name of ['uMask', 'uCenter', 'uR', 'uView', 'uColor']) u[name] = gl.getUniformLocation(prog, name);
+    // One quad over the whole canvas.
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const a = gl.getAttribLocation(prog, 'a');
+    gl.enableVertexAttribArray(a);
+    gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
+    tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); // longitude wraps at ±180°
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.uniform1i(u.uMask, 0);
+    if (rings) upload();
+  }
+
+  // Draw the land rings white on black, equirectangular, and upload as the mask.
+  // Even-odd fill keeps lakes that are holes in a land polygon as water.
+  function upload() {
+    const c = document.createElement('canvas');
+    c.width = MASK_W;
+    c.height = MASK_H;
+    const x = c.getContext('2d');
+    x.fillStyle = '#000';
+    x.fillRect(0, 0, MASK_W, MASK_H);
+    x.beginPath();
+    for (const r of rings) {
+      for (let i = 0; i < r.length; i += 2) {
+        const px = ((r[i] / 10 + 180) / 360) * MASK_W;
+        const py = ((90 - r[i + 1] / 10) / 180) * MASK_H;
+        if (i) x.lineTo(px, py);
+        else x.moveTo(px, py);
+      }
+      x.closePath();
+    }
+    x.fillStyle = '#fff';
+    x.fill('evenodd');
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, gl.LUMINANCE, gl.UNSIGNED_BYTE, c);
+  }
+
+  canvas.addEventListener('webglcontextlost', (e) => e.preventDefault());
+  canvas.addEventListener('webglcontextrestored', () => {
+    try {
+      init();
+    } catch (err) {
+      console.error(err); // land stays empty; the overlay still works
+    }
+    dirty = true;
+  });
+  init();
+
   return {
-    dark: dark ? 1 : 0,
-    mapBrightness: dark ? 5 : 6,
-    // A base colour of 2 saturates cobe's pow(i, .4) edge shading so the
-    // sphere stays flat until the last pixels.
-    baseColor: dark ? [0.3, 0.3, 0.3] : [2, 2, 2],
-    glowColor: rgb(theme.bg),
-    markerColor: rgb(theme.red),
+    setLand(landRings) {
+      rings = landRings;
+      upload();
+    },
+    // Fill the land for the current view. R, cx, cy, W, H in CSS px; rgb in 0..1.
+    draw(R, cx, cy, W, H, dpr, rgb) {
+      const w = Math.round(W * dpr);
+      const h = Math.round(H * dpr);
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+      gl.viewport(0, 0, w, h);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      if (!rings || gl.isContextLost()) return;
+      gl.uniform2f(u.uCenter, cx * dpr, (H - cy) * dpr);
+      gl.uniform1f(u.uR, R * dpr);
+      gl.uniform2f(u.uView, view.lam * D, view.phi * D);
+      gl.uniform3f(u.uColor, ...rgb);
+      // Shade only the sphere's bounding box: pixels outside it would be
+      // discarded anyway. gl_FragCoord stays in canvas coordinates.
+      const x0 = clamp(Math.floor((cx - R) * dpr), 0, w);
+      const y0 = clamp(Math.floor((H - cy - R) * dpr), 0, h);
+      const x1 = clamp(Math.ceil((cx + R) * dpr), 0, w);
+      const y1 = clamp(Math.ceil((H - cy + R) * dpr), 0, h);
+      gl.enable(gl.SCISSOR_TEST);
+      gl.scissor(x0, y0, x1 - x0, y1 - y0);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.disable(gl.SCISSOR_TEST);
+    },
   };
 }
 
-// cobe uses the same orthographic view as the overlay: phi = 3π/2 − centre
-// longitude, theta = centre latitude. Its sphere radius is 0.8 × scale × H/2,
-// so scale = 2R / (0.8 H).
-function syncCobe(R, W, H, dpr) {
-  if (!createGlobe) return;
-  if (!globe) {
-    globe = createGlobe(dotsCanvas, {
-      devicePixelRatio: dpr,
-      width: W,
-      height: H,
-      phi: 0,
-      theta: 0,
-      scale: 1,
-      ...cobeColors(),
-      // No edge fading: diffuse ~0 keeps dots full strength to the rim (0 itself
-      // falls back to cobe's default of 1).
-      diffuse: 0.01,
-      mapSamples: 16000,
-      mapBaseBrightness: 0,
-      markerElevation: 0,
-      // Marker size grows with the number of photos.
-      markers: places.map((p) => ({ location: [p.lat, p.lng], size: 0.014 + 0.0035 * Math.sqrt(p.n) })),
-    });
-    cobeSize = W + 'x' + H + '@' + dpr;
-    // cobe uploads its land map in an image onload and does not redraw then.
-    // Without the spin (reduced motion) nothing else redraws, so ask until 5 s.
-    for (const t of [100, 400, 1200, 2500, 5000]) setTimeout(() => { dirty = true; }, t);
-  }
-  const u = { phi: 1.5 * Math.PI - view.lam * D, theta: view.phi * D, scale: (2 * R) / (0.8 * H) };
-  const size = W + 'x' + H + '@' + dpr;
-  if (size !== cobeSize) {
-    u.width = W;
-    u.height = H;
-    u.devicePixelRatio = dpr;
-    cobeSize = size;
-  }
-  globe.update(u);
+let land = null;
+try {
+  land = createLand(landCanvas);
+} catch (err) {
+  console.error(err); // no land fill; the overlay still works
 }
 
 // ---- Render ---------------------------------------------------------------
@@ -193,7 +303,29 @@ function render() {
   cx = W / 2;
   cy = H / 2;
   const P = project(R, cx, cy);
-  syncCobe(R, W, H, dpr);
+  land?.draw(R, cx, cy, W, H, dpr, theme.landRgb);
+
+  // Country borders: hairlines on the front of the sphere only.
+  if (borders.length) {
+    ctx.beginPath();
+    for (const line of borders) {
+      let pen = false;
+      for (let i = 0; i < line.length; i += 2) {
+        const [x, y, c] = P(line[i] / 10, line[i + 1] / 10);
+        if (c > 0) {
+          if (pen) ctx.lineTo(x, y);
+          else ctx.moveTo(x, y);
+          pen = true;
+        } else pen = false;
+      }
+    }
+    ctx.globalAlpha = 0.35;
+    ctx.lineWidth = 0.6;
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = theme.line;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
 
   // 1px ring at the sphere's edge, in the header rule's grey.
   ctx.beginPath();
@@ -202,8 +334,8 @@ function render() {
   ctx.strokeStyle = theme.border;
   ctx.stroke();
 
-  // Pins: cobe draws the markers; the overlay keeps their space free of names,
-  // registers a 44px tap target, and rings the hovered one.
+  // Pins: a red dot with a page-colour outline; names keep clear of it, and it
+  // has a 44px tap target. The hovered one gets a ring.
   const occ = [];
   hits = [];
   pinsDrawn = [];
@@ -213,6 +345,13 @@ function render() {
     pinsDrawn.push({ place, x, y, c });
     occ.push({ x: x - 5, y: y - 5, w: 10, h: 10 });
     hits.push({ x: x - 22, y: y - 22, w: 44, h: 44, place });
+    ctx.beginPath();
+    ctx.arc(x, y, place === hovered ? PIN_R + 1.5 : PIN_R, 0, 2 * Math.PI);
+    ctx.fillStyle = theme.red;
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = theme.bg;
+    ctx.stroke();
     if (place === hovered) {
       ctx.beginPath();
       ctx.arc(x, y, 7, 0, 2 * Math.PI);
@@ -257,7 +396,7 @@ function render() {
     const alpha = fade(pin.c);
     if (alpha < 0.05) continue; // too close to the limb to draw; still tappable
     ctx.globalAlpha = alpha;
-    // Halo in the page colour keeps the name readable over the dots.
+    // Halo in the page colour keeps the name readable over land and borders.
     ctx.lineWidth = 4;
     ctx.lineJoin = 'round';
     ctx.strokeStyle = theme.bg;
@@ -504,7 +643,8 @@ overlay.addEventListener(
 
 // ---- Test hook ------------------------------------------------------------
 // For the Playwright checks in test-plan.md: client-pixel positions of the
-// visible pins and drawn names, the view, and setView to fix it for screenshots.
+// visible pins and drawn names, the view, setView to fix it, project to find
+// a map point on screen, and loseLand to test WebGL context loss.
 window.__globe = {
   pins: () => {
     const rect = overlay.getBoundingClientRect();
@@ -528,10 +668,24 @@ window.__globe = {
     }));
   },
   view: () => ({ lam: view.lam, phi: view.phi }),
+  // Client-pixel position of a lng/lat for the current view; c > 0 = front side.
+  project: (lng, lat) => {
+    const rect = overlay.getBoundingClientRect();
+    const [x, y, c] = project(R, cx, cy)(lng, lat);
+    return { x: rect.left + x, y: rect.top + y, c };
+  },
   setView: (lam, phi) => {
     view.lam = lam;
     view.phi = phi;
     pause();
     dirty = true;
+  },
+  // Lose the land layer's WebGL context and restore it 100 ms later.
+  loseLand: () => {
+    if (!land) return;
+    const ext = landCanvas.getContext('webgl')?.getExtension('WEBGL_lose_context');
+    if (!ext) return;
+    ext.loseContext();
+    setTimeout(() => ext.restoreContext(), 100);
   },
 };
