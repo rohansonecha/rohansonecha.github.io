@@ -39,7 +39,7 @@ const darkQuery = matchMedia('(prefers-color-scheme: dark)');
 function readTheme() {
   const css = getComputedStyle(document.documentElement);
   const v = (name) => css.getPropertyValue(name).trim();
-  return { bg: v('--bg'), fg: v('--fg'), border: v('--border'), red: v('--globe-red'), line: v('--globe-line') };
+  return { bg: v('--bg'), fg: v('--fg'), red: v('--globe-red'), line: v('--globe-line') };
 }
 let theme = readTheme();
 darkQuery.addEventListener('change', () => {
@@ -312,7 +312,7 @@ function watchDpr() {
 }
 watchDpr();
 // Names are measured with the web font: redraw once it has loaded.
-document.fonts.load(LABEL_FONT).then(() => { dirty = true; });
+document.fonts.load(LABEL_FONT).then(() => { dirty = true; }, () => { dirty = true; }); // names still draw in the fallback font
 window.addEventListener('load', () => { dirty = true; });
 requestAnimationFrame(frame);
 
