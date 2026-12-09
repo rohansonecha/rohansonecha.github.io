@@ -103,7 +103,7 @@ function preloadNeighbours() {
     });
 }
 
-// Where a photo was taken ("Acadia, ME"), from its image folder
+// Where a photo was taken ("New York, NY"), from its image folder
 // (images/<folder>/...); the pin's name if the folder has no entry.
 function placeOf(loc, path) {
   return loc.places?.[path.split('/')[1]] || loc.name;

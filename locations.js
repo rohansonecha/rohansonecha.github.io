@@ -1,7 +1,7 @@
 // To exclude a photo, prefix its line with // — to include, remove the //.
 // Order in the array = order in the lightbox.
 // name labels the pin on the globe. places maps each image folder in the pin to
-// the place the lightbox shows for its photos ("Acadia, ME"); a pin can
+// the place the lightbox shows for its photos ("New York, NY"); a pin can
 // cover several places. Old place URLs that moved are in MOVED in build-travel.py.
 
 const make = (dir) => (file) => `images/${dir}/${file}`;
@@ -110,7 +110,7 @@ export const locations = [
     name: 'Maine',
     lat: 44.3386,
     lng: -68.2733,
-    places: { 'acadia': 'Acadia, ME' },
+    places: { 'acadia': 'Acadia National Park' },
     photos: [
       acadia('colors.jpg'),
       acadia('colors-4.jpg'),
