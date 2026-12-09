@@ -20,19 +20,27 @@ SITE = 'Rohan Sonecha'
 
 # Old place URLs: old id -> (pin id, image folder to start at, or None for the first photo).
 MOVED = {
+    'ahmedabad': ('india', None),
     'acadia': ('maine', None),
     'nyc': ('new-york', None),
     'antigua': ('guatemala', 'antigua'),
     'atitlan': ('guatemala', 'atitlan'),
-    'lah': ('peninsula', 'lah'),
-    'baylands': ('peninsula', 'baylands'),
-    'hmb': ('peninsula', 'hmb'),
-    'davenport': ('santa-cruz', 'davenport'),
     'hallstatt': ('austria', 'hallstatt'),
     'salzburg': ('austria', 'salzburg'),
-    'pa-farm': ('pittsburgh', 'pa-farm'),
-    'yosemite': ('sierra-nevada', 'yosemite'),
-    'tahoe': ('sierra-nevada', 'tahoe'),
+    'sf': ('california', 'sf'),
+    'peninsula': ('california', 'lah'),
+    'lah': ('california', 'lah'),
+    'baylands': ('california', 'baylands'),
+    'hmb': ('california', 'hmb'),
+    'santa-cruz': ('california', 'davenport'),
+    'davenport': ('california', 'davenport'),
+    'napa': ('california', 'napa'),
+    'sierra-nevada': ('california', 'yosemite'),
+    'yosemite': ('california', 'yosemite'),
+    'tahoe': ('california', 'tahoe'),
+    'pittsburgh': ('pennsylvania', 'pittsburgh'),
+    'villanova': ('pennsylvania', 'villanova'),
+    'pa-farm': ('pennsylvania', 'pa-farm'),
 }
 
 REDIRECT = '''<!doctype html>
