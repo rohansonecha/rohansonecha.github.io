@@ -178,7 +178,7 @@ header {
   width: 100%;
   height: 100%;
 }
-#globe { touch-action: pinch-zoom; }
+#globe { touch-action: none; } /* a pinch zooms the globe (globe.js) */
 #globe-land { pointer-events: none; }
 
 /* Place list: visually hidden until keyboard focus enters it, then shown as a
