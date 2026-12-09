@@ -523,7 +523,7 @@ function unproject(x, y) {
 
 // Set the zoom, keeping the map point under canvas point (x, y) in place. After
 // the zoom, turn the globe by small drags until that point is back under (x, y);
-// each drag undershoots, so 8 steps settle well under a pixel.
+// each drag undershoots, so it repeats until the point is within 0.01 px.
 function zoomAt(z, x, y) {
   const z0 = zoom;
   const z1 = clamp(z, ZOOM_MIN, ZOOM_MAX);
@@ -533,8 +533,9 @@ function zoomAt(z, x, y) {
   zoom = z1;
   if (anchor) {
     const k = 57.3 / (R * z1);
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 50; i++) {
       const [px, py] = project(R * z1, cx, cy)(anchor[0], anchor[1]);
+      if (Math.abs(x - px) < 0.01 && Math.abs(y - py) < 0.01) break;
       view.lam -= (x - px) * k;
       view.phi = clamp(view.phi + (y - py) * k, -85, 85);
     }
