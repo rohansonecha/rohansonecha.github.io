@@ -14,8 +14,15 @@ const IDLE_MS = 3000; // spin resumes this long after the last interaction (or a
 const SPIN_DEG_PER_S = 6; // one turn a minute
 const RETURN_MS = 1200; // duration of the ease back to STD_TILT and zoom 1
 
-const LABEL_FONT = '500 15px "Cormorant Garamond", Georgia, serif';
-const LABEL_H = 15;
+// Place-name type comes from the CSS variables in styles.css (:root), so the
+// canvas follows the site font. Read once: the variables do not change.
+const rootStyle = getComputedStyle(document.documentElement);
+const cssVar = (name, fallback) => rootStyle.getPropertyValue(name).trim() || fallback;
+const LABEL_SIZE = parseFloat(cssVar('--label-size', '11px'));
+const LABEL_FONT = `400 ${LABEL_SIZE}px ${cssVar('--font', 'monospace')}`;
+const LABEL_TRACK = cssVar('--label-track', '0px');
+const LABEL_UPPER = cssVar('--font-case', 'none') === 'uppercase';
+const LABEL_H = LABEL_SIZE;
 const LABEL_GAP = 8;
 
 const TAP_MOVE = { mouse: 8, pen: 8, touch: 12 }; // px a press may move and still be a tap
@@ -209,11 +216,12 @@ function render() {
   // spots around its pin; a name with no free spot is skipped. Hover only
   // restyles a name, so the layout does not shift under the mouse.
   ctx.font = LABEL_FONT;
+  if ('letterSpacing' in ctx) ctx.letterSpacing = LABEL_TRACK;
   ctx.textBaseline = 'top';
   named = [];
   const order = [...pinsDrawn].sort((a, b) => b.place.n - a.place.n);
   for (const pin of order) {
-    const label = pin.place.name;
+    const label = LABEL_UPPER ? pin.place.name.toUpperCase() : pin.place.name;
     const w = ctx.measureText(label).width;
     const h = LABEL_H;
     const gp = LABEL_GAP;
@@ -247,6 +255,7 @@ function render() {
     ctx.globalAlpha = 1;
     named.push({ place: pin.place, ...ok, alpha });
   }
+  if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
 }
 
 // ---- Frame loop -----------------------------------------------------------
