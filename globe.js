@@ -5,16 +5,18 @@ import { openPlace } from './travel-route.js';
 // top (#globe) draws the country borders, the ring, the red pins and the place
 // names, and takes all input. Both use the same orthographic view.
 const GEO_URL = 'assets/geo-110m.json'; // made by build-geo.py
-const MASK_W = 2048; // land mask, equirectangular: x = longitude, y = latitude
-const MASK_H = 1024;
+const MASK_W = 4096; // land mask, equirectangular: x = longitude, y = latitude
+const MASK_H = 2048;
 const PIN_R = 3.2; // red pin radius, CSS px
 
 const D = Math.PI / 180;
 const SCALE = 0.84; // sphere diameter as a share of the canvas's shorter side
+const ZOOM_MIN = 1; // today's view; the page loads here and cannot zoom out further
+const ZOOM_MAX = 4;
 const STD_TILT = 22; // tilt (degrees) the globe returns to when left alone
 const IDLE_MS = 3000; // spin resumes this long after the last interaction (or a still mouse)
 const SPIN_DEG_PER_S = 6; // one turn a minute
-const RETURN_MS = 1200; // duration of the ease back to STD_TILT
+const RETURN_MS = 1200; // duration of the ease back to STD_TILT and zoom 1
 
 const LABEL_FONT = '500 15px "Cormorant Garamond", Georgia, serif';
 const LABEL_H = 15;
@@ -63,11 +65,14 @@ darkQuery.addEventListener('change', () => {
 // ---- View state -----------------------------------------------------------
 // Centre longitude (lam) and latitude (phi) of the view, in degrees.
 const view = { lam: -75, phi: STD_TILT };
+// Magnification inside the ring. The ring (radius R) never changes size; the
+// sphere is projected with radius R * zoom and clipped to the ring.
+let zoom = ZOOM_MIN;
 let auto = true; // spinning on its own
 let spinT0 = -Infinity; // when the spin resumed; it eases in over 1 s (not on first load)
 let lastInput = 0;
 let held = false; // a pointer is pressed on the globe
-let fly = null; // ease back to STD_TILT: { a: start tilt, t0 }
+let fly = null; // ease back to STD_TILT and zoom 1: { a: start tilt, za: start zoom, t0 }
 let dirty = true;
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 // Computers with a mouse: hover pauses the spin and leaving resumes it at once.
@@ -135,12 +140,15 @@ precision mediump float;
 #endif
 uniform sampler2D uMask;
 uniform vec2 uCenter; // sphere centre, device px from the bottom-left
-uniform float uR;     // sphere radius, device px
+uniform float uR;     // sphere radius (ring radius * zoom), device px
+uniform float uClip;   // ring radius, device px: nothing is drawn outside it
 uniform vec2 uView;   // centre longitude, centre latitude (radians)
 uniform vec3 uColor;  // land colour
 const float PI = 3.141592653589793;
 void main() {
-  vec2 d = (gl_FragCoord.xy - uCenter) / uR; // y up, as in project()
+  vec2 p = gl_FragCoord.xy - uCenter;
+  if (dot(p, p) >= uClip * uClip) discard;
+  vec2 d = p / uR; // y up, as in project()
   float q = dot(d, d);
   if (q >= 1.0) discard;
   float cc = sqrt(1.0 - q);
@@ -177,7 +185,7 @@ function createLand(canvas) {
     gl.linkProgram(prog);
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
     gl.useProgram(prog);
-    for (const name of ['uMask', 'uCenter', 'uR', 'uView', 'uColor']) u[name] = gl.getUniformLocation(prog, name);
+    for (const name of ['uMask', 'uCenter', 'uR', 'uClip', 'uView', 'uColor']) u[name] = gl.getUniformLocation(prog, name);
     // One quad over the whole canvas.
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
@@ -197,17 +205,21 @@ function createLand(canvas) {
   // Draw the land rings white on black, equirectangular, and upload as the mask.
   // Even-odd fill keeps lakes that are holes in a land polygon as water.
   function upload() {
+    // Full size where the device allows it; half size on old GPUs.
+    const big = gl.getParameter(gl.MAX_TEXTURE_SIZE) >= MASK_W;
+    const mw = big ? MASK_W : MASK_W / 2;
+    const mh = big ? MASK_H : MASK_H / 2;
     const c = document.createElement('canvas');
-    c.width = MASK_W;
-    c.height = MASK_H;
+    c.width = mw;
+    c.height = mh;
     const x = c.getContext('2d');
     x.fillStyle = '#000';
-    x.fillRect(0, 0, MASK_W, MASK_H);
+    x.fillRect(0, 0, mw, mh);
     x.beginPath();
     for (const r of rings) {
       for (let i = 0; i < r.length; i += 2) {
-        const px = ((r[i] / 10 + 180) / 360) * MASK_W;
-        const py = ((90 - r[i + 1] / 10) / 180) * MASK_H;
+        const px = ((r[i] / 10 + 180) / 360) * mw;
+        const py = ((90 - r[i + 1] / 10) / 180) * mh;
         if (i) x.lineTo(px, py);
         else x.moveTo(px, py);
       }
@@ -235,8 +247,8 @@ function createLand(canvas) {
       rings = landRings;
       upload();
     },
-    // Fill the land for the current view. R, cx, cy, W, H in CSS px; rgb in 0..1.
-    draw(R, cx, cy, W, H, dpr, rgb) {
+    // Fill the land for the current view. R (ring radius), cx, cy, W, H in CSS px; z = zoom; rgb in 0..1.
+    draw(R, z, cx, cy, W, H, dpr, rgb) {
       const w = Math.round(W * dpr);
       const h = Math.round(H * dpr);
       if (canvas.width !== w || canvas.height !== h) {
@@ -248,7 +260,8 @@ function createLand(canvas) {
       gl.clear(gl.COLOR_BUFFER_BIT);
       if (!rings || gl.isContextLost()) return;
       gl.uniform2f(u.uCenter, cx * dpr, (H - cy) * dpr);
-      gl.uniform1f(u.uR, R * dpr);
+      gl.uniform1f(u.uR, R * z * dpr);
+      gl.uniform1f(u.uClip, R * dpr);
       gl.uniform2f(u.uView, view.lam * D, view.phi * D);
       gl.uniform3f(u.uColor, ...rgb);
       // Shade only the sphere's bounding box: pixels outside it would be
@@ -302,10 +315,14 @@ function render() {
   R = (Math.min(W, H) / 2) * SCALE;
   cx = W / 2;
   cy = H / 2;
-  const P = project(R, cx, cy);
-  land?.draw(R, cx, cy, W, H, dpr, theme.landRgb);
+  const P = project(R * zoom, cx, cy);
+  land?.draw(R, zoom, cx, cy, W, H, dpr, theme.landRgb);
 
   // Country borders: hairlines on the front of the sphere only.
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, 0, 2 * Math.PI);
+  ctx.clip(); // zoomed-in borders stop at the ring
   if (borders.length) {
     ctx.beginPath();
     for (const line of borders) {
@@ -326,6 +343,7 @@ function render() {
     ctx.stroke();
     ctx.globalAlpha = 1;
   }
+  ctx.restore();
 
   // 1px ring at the sphere's edge, in the header rule's grey.
   ctx.beginPath();
@@ -341,8 +359,10 @@ function render() {
   pinsDrawn = [];
   for (const place of places) {
     const [x, y, c] = P(place.lng, place.lat);
-    if (c <= 0.02 || x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
-    pinsDrawn.push({ place, x, y, c });
+    // How far inside the ring, on the same 0..1 scale as c (equal to c at zoom 1).
+    const s = Math.sqrt(Math.max(0, 1 - ((x - cx) ** 2 + (y - cy) ** 2) / (R * R)));
+    if (c <= 0.02 || s <= 0.02 || x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
+    pinsDrawn.push({ place, x, y, c: Math.min(c, s) });
     occ.push({ x: x - 5, y: y - 5, w: 10, h: 10 });
     hits.push({ x: x - 22, y: y - 22, w: 44, h: 44, place });
     ctx.beginPath();
@@ -413,10 +433,14 @@ function render() {
 // ---- Frame loop -----------------------------------------------------------
 const lightboxEl = document.getElementById('lightbox');
 
-// Ease back to the standard tilt (keeping the longitude) while the spin builds up.
+// Ease back to the standard tilt and zoom 1 (keeping the longitude) while the spin builds up.
 function resume(now) {
-  if (Math.abs(view.phi - STD_TILT) > 0.3 && !reduce.matches) fly = { a: view.phi, t0: now };
-  else view.phi = STD_TILT;
+  if ((Math.abs(view.phi - STD_TILT) > 0.3 || zoom > ZOOM_MIN) && !reduce.matches) {
+    fly = { a: view.phi, za: zoom, t0: now };
+  } else {
+    view.phi = STD_TILT;
+    zoom = ZOOM_MIN;
+  }
   auto = true;
   spinT0 = now;
   dirty = true;
@@ -437,13 +461,14 @@ function frame() {
     const t = Math.min(1, (now - fly.t0) / RETURN_MS);
     const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2; // ease-in-out-quad
     view.phi = fly.a + (STD_TILT - fly.a) * e;
+    zoom = fly.za + (ZOOM_MIN - fly.za) * e; // about the centre
     dirty = true;
     moved = true;
     if (t >= 1) fly = null;
   }
   if (auto && !reduce.matches) {
     const k = Math.min(1, (now - spinT0) / 1000);
-    view.lam += SPIN_DEG_PER_S * dt * k * k;
+    view.lam += (SPIN_DEG_PER_S / zoom) * dt * k * k;
     dirty = true;
     moved = true;
   }
@@ -477,6 +502,21 @@ requestAnimationFrame(frame);
 function toCanvas(clientX, clientY) {
   const rect = overlay.getBoundingClientRect();
   return [clientX - rect.left, clientY - rect.top];
+}
+
+// Set the zoom, keeping the map point under canvas point (x, y) in place: exact
+// at the centre, close elsewhere. It works as a drag of (1 - z1/z0) times the
+// point's offset from the centre.
+function zoomAt(z, x, y) {
+  const z0 = zoom;
+  const z1 = clamp(z, ZOOM_MIN, ZOOM_MAX);
+  pause();
+  if (z1 === z0 || !R) return;
+  zoom = z1;
+  const k = (57.3 / (R * z1)) * (1 - z1 / z0);
+  view.lam -= (x - cx) * k;
+  view.phi = clamp(view.phi + (y - cy) * k, -85, 85);
+  dirty = true;
 }
 
 // The hit box (pin or name) under a client point, nearest centre first, or null.
@@ -535,15 +575,26 @@ function clearHover() {
 // stays a tap (globe does not move) until it travels more than TAP_MOVE px.
 let press = null;
 const activePointers = new Set();
+const touches = new Map(); // touch pointer id -> { x, y } client px, anywhere on the canvas
+let pinch = null; // two-finger zoom: { d0, z0 }
+const touchPair = () => [...touches.values()].slice(0, 2);
 
 overlay.addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'mouse' && e.button !== 0) return; // left button only
-  // A second finger anywhere on the canvas starts a page pinch (touch-action:
-  // pinch-zoom): drop the first finger's press so it neither taps nor rotates.
-  if (e.pointerType === 'touch' && (press || activePointers.size) && press?.id !== e.pointerId) {
-    press = null;
-    held = false;
-    return;
+  if (e.pointerType === 'touch') {
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    // A second finger anywhere on the canvas starts a globe pinch: drop the
+    // first finger's press so it neither taps nor rotates. A third is ignored.
+    if (touches.size >= 2) {
+      press = null;
+      if (touches.size === 2) {
+        const [a, b] = touchPair();
+        pinch = { d0: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), z0: zoom };
+        held = true;
+        pause();
+      }
+      return;
+    }
   }
   if (!hitAt(e.clientX, e.clientY) && !onSphere(e.clientX, e.clientY)) return;
   activePointers.add(e.pointerId);
@@ -563,6 +614,15 @@ overlay.addEventListener('pointerdown', (e) => {
 });
 
 overlay.addEventListener('pointermove', (e) => {
+  if (touches.has(e.pointerId)) {
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && touches.size >= 2) {
+      const [a, b] = touchPair();
+      const [x, y] = toCanvas((a.x + b.x) / 2, (a.y + b.y) / 2);
+      zoomAt(pinch.z0 * (Math.hypot(a.x - b.x, a.y - b.y) / pinch.d0), x, y);
+      return;
+    }
+  }
   if (press && press.id === e.pointerId) {
     if (!press.dragging) {
       const moved = Math.hypot(e.clientX - press.x0, e.clientY - press.y0);
@@ -576,7 +636,7 @@ overlay.addEventListener('pointermove', (e) => {
       return;
     }
     // The point under the pointer follows it: 57.3 = degrees per radian.
-    const k = 57.3 / R;
+    const k = 57.3 / (R * zoom);
     view.lam -= (e.clientX - press.lx) * k;
     view.phi = clamp(view.phi + (e.clientY - press.ly) * k, -85, 85);
     press.lx = e.clientX;
@@ -589,10 +649,13 @@ overlay.addEventListener('pointermove', (e) => {
 });
 
 function endPress(e, cancelled) {
+  touches.delete(e.pointerId);
+  if (pinch && touches.size < 2) pinch = null; // the finger left behind does nothing until lifted
   activePointers.delete(e.pointerId);
   if (overlay.hasPointerCapture(e.pointerId)) overlay.releasePointerCapture(e.pointerId);
   if (!press || press.id !== e.pointerId) {
-    if (!activePointers.size) held = false;
+    if (!activePointers.size && !touches.size) held = false;
+    lastInput = performance.now();
     return;
   }
   const p = press;
@@ -630,21 +693,51 @@ overlay.addEventListener('pointerleave', (e) => {
 overlay.addEventListener(
   'wheel',
   (e) => {
-    if (e.ctrlKey) return; // page zoom (trackpad pinch, ctrl+scroll) stays with the browser
-    if (!onSphere(e.clientX, e.clientY)) return;
+    if (!onSphere(e.clientX, e.clientY)) return; // off the sphere: page zoom stays with the browser
     e.preventDefault();
     pause();
-    view.lam += e.deltaX * 0.1;
-    view.phi = clamp(view.phi - e.deltaY * 0.1, -85, 85);
+    if (e.ctrlKey) {
+      // Trackpad pinch (Chrome, Firefox) and Ctrl+scroll zoom the globe.
+      const dy = clamp(e.deltaY * (e.deltaMode === 1 ? 16 : 1), -50, 50);
+      const [x, y] = toCanvas(e.clientX, e.clientY);
+      zoomAt(zoom * Math.exp(-dy * 0.01), x, y);
+      return;
+    }
+    view.lam += (e.deltaX * 0.1) / zoom;
+    view.phi = clamp(view.phi - (e.deltaY * 0.1) / zoom, -85, 85);
     dirty = true;
   },
   { passive: false },
 );
 
+// Safari sends a trackpad pinch as gesture events, not ctrl+wheel. iOS also
+// sends them during a touch pinch, which the pointer handlers already take, so
+// then they only stop the page from zooming.
+let gesture = null; // { z0 }
+overlay.addEventListener('gesturestart', (e) => {
+  if (touches.size) return e.preventDefault();
+  if (!onSphere(e.clientX, e.clientY)) return;
+  e.preventDefault();
+  gesture = { z0: zoom };
+  pause();
+});
+overlay.addEventListener('gesturechange', (e) => {
+  if (touches.size) return e.preventDefault();
+  if (!gesture) return;
+  e.preventDefault();
+  const [x, y] = toCanvas(e.clientX, e.clientY);
+  zoomAt(gesture.z0 * e.scale, x, y);
+});
+overlay.addEventListener('gestureend', (e) => {
+  if (touches.size || gesture) e.preventDefault();
+  gesture = null;
+});
+
 // ---- Test hook ------------------------------------------------------------
 // For the Playwright checks in test-plan.md: client-pixel positions of the
 // visible pins and drawn names, the view, setView to fix it, project to find
-// a map point on screen, and loseLand to test WebGL context loss.
+// a map point on screen, zoom and setZoom, ring (which must not move with zoom),
+// and loseLand to test WebGL context loss.
 window.__globe = {
   pins: () => {
     const rect = overlay.getBoundingClientRect();
@@ -671,7 +764,7 @@ window.__globe = {
   // Client-pixel position of a lng/lat for the current view; c > 0 = front side.
   project: (lng, lat) => {
     const rect = overlay.getBoundingClientRect();
-    const [x, y, c] = project(R, cx, cy)(lng, lat);
+    const [x, y, c] = project(R * zoom, cx, cy)(lng, lat);
     return { x: rect.left + x, y: rect.top + y, c };
   },
   setView: (lam, phi) => {
@@ -679,6 +772,15 @@ window.__globe = {
     view.phi = phi;
     pause();
     dirty = true;
+  },
+  zoom: () => zoom,
+  zoomRange: () => [ZOOM_MIN, ZOOM_MAX],
+  // Zoom about the centre (clamped to the range); pauses the spin like any input.
+  setZoom: (z) => zoomAt(z, cx, cy),
+  // The ring in client px: its size and place must not change with zoom.
+  ring: () => {
+    const rect = overlay.getBoundingClientRect();
+    return { x: rect.left + cx, y: rect.top + cy, r: R };
   },
   // Lose the land layer's WebGL context and restore it 100 ms later.
   loseLand: () => {
