@@ -28,30 +28,8 @@ const yosemite = make('yosemite');
 
 export const locations = [
   {
-    id: 'sf',
-    name: 'San Francisco',
-    lat: 37.7749,
-    lng: -122.4194,
-    places: { 'sf': 'San Francisco, CA' },
-    photos: [
-      sf('chinatown-man-lurking.jpg'),
-      sf('ferry-building-interior.jpg'),
-      sf('fillmore-colorful-rooms.jpg'),
-      // sf('japanese-tea-garden-bamboo.jpg'),
-      // sf('japanese-tea-garden-koi-fish.jpg'),
-      sf('japanese-tea-garden-yellow-tree-by-bridge.jpg'),
-      sf('lafayette-park-caution-plants.jpg'),
-      // sf('lafayette-park-ria-mihir.jpg'),
-      // sf('lafayette-park-sunset.jpg'),
-      sf('orange-beige-movie-theater.jpg'),
-      // sf('rohan-yerba-buena-park-1.jpg'),
-      // sf('rohan-yerba-buena-park-2.jpg'),
-      sf('slanted-porta-potty.jpg'),
-    ],
-  },
-  {
-    id: 'ahmedabad',
-    name: 'Ahmedabad',
+    id: 'india',
+    name: 'India',
     lat: 23.0225,
     lng: 72.5714,
     places: { 'ahmedabad': 'Ahmedabad' },
@@ -119,12 +97,26 @@ export const locations = [
     ],
   },
   {
-    id: 'peninsula',
-    name: 'Peninsula',
-    lat: 37.4328,
-    lng: -122.2239,
-    places: { 'lah': 'Los Altos Hills', 'baylands': 'Palo Alto Baylands', 'hmb': 'Half Moon Bay' },
+    id: 'california',
+    name: 'California',
+    lat: 37.7749,
+    lng: -122.4194,
+    places: { 'sf': 'San Francisco', 'lah': 'Los Altos Hills', 'baylands': 'Palo Alto Baylands', 'hmb': 'Half Moon Bay', 'davenport': 'Davenport', 'santa-cruz': 'Santa Cruz', 'napa': 'Napa', 'yosemite': 'Yosemite', 'tahoe': 'Lake Tahoe' },
     photos: [
+      // San Francisco
+      sf('chinatown-man-lurking.jpg'),
+      sf('ferry-building-interior.jpg'),
+      sf('fillmore-colorful-rooms.jpg'),
+      // sf('japanese-tea-garden-bamboo.jpg'),
+      // sf('japanese-tea-garden-koi-fish.jpg'),
+      sf('japanese-tea-garden-yellow-tree-by-bridge.jpg'),
+      sf('lafayette-park-caution-plants.jpg'),
+      // sf('lafayette-park-ria-mihir.jpg'),
+      // sf('lafayette-park-sunset.jpg'),
+      sf('orange-beige-movie-theater.jpg'),
+      // sf('rohan-yerba-buena-park-1.jpg'),
+      // sf('rohan-yerba-buena-park-2.jpg'),
+      sf('slanted-porta-potty.jpg'),
       // Los Altos Hills
       lah('blurry-tree.jpg'),
       lah('blurry-tree-and-signs.jpg'),
@@ -150,15 +142,6 @@ export const locations = [
       hmb('ocean-and-rocks.jpg'),
       hmb('pink-wildflowers-ocean.jpg'),
       hmb('yellow-wildflowers.jpg'),
-    ],
-  },
-  {
-    id: 'santa-cruz',
-    name: 'Santa Cruz',
-    lat: 37.0102,
-    lng: -122.1125,
-    places: { 'davenport': 'Davenport', 'santa-cruz': 'Santa Cruz' },
-    photos: [
       // Davenport
       davenport('ethan.jpg'),
       davenport('factory-framed-by-trees.jpg'),
@@ -179,6 +162,23 @@ export const locations = [
       davenport('yellow-flowers.jpg'),
       // Santa Cruz
       santaCruz('park-electricity-pole-landscape.jpg'),
+      // Napa
+      napa('larissa-ananya-natasha.jpg'),
+      napa('larissa-natasha-foy-napa.jpg'),
+      napa('natasha-foy-vineyard.jpg'),
+      // Yosemite
+      yosemite('horse-by-stream.jpg'),
+      yosemite('pink-flowers.jpg'),
+      yosemite('porsche.jpg'),
+      yosemite('ronit-ishaan-adam-ethan.jpg'),
+      yosemite('stream-and-mountain.jpg'),
+      yosemite('stream-blur-1.jpg'),
+      yosemite('stream-blur-2.jpg'),
+      yosemite('tree-trunk-and-yellow-flowers.jpg'),
+      // Lake Tahoe
+      tahoe('americas-best-beware-of-trains.jpg'),
+      tahoe('americas-best-snowy-playground-lake.jpg'),
+      tahoe('americas-best-two-chairs.jpg'),
     ],
   },
   {
@@ -206,18 +206,6 @@ export const locations = [
     ],
   },
   {
-    id: 'napa',
-    name: 'Napa',
-    lat: 38.2975,
-    lng: -122.2869,
-    places: { 'napa': 'Napa, CA' },
-    photos: [
-      napa('larissa-ananya-natasha.jpg'),
-      napa('larissa-natasha-foy-napa.jpg'),
-      napa('natasha-foy-vineyard.jpg'),
-    ],
-  },
-  {
     id: 'new-york',
     name: 'New York',
     lat: 40.7128,
@@ -231,13 +219,13 @@ export const locations = [
     ],
   },
   {
-    id: 'pittsburgh',
-    name: 'Pittsburgh',
+    id: 'pennsylvania',
+    name: 'Pennsylvania',
     lat: 40.4406,
     lng: -79.9959,
-    places: { 'pittsburgh': 'Pittsburgh, PA', 'pa-farm': 'Central Pennsylvania' },
+    places: { 'pittsburgh': 'Pittsburgh', 'villanova': 'Villanova', 'pa-farm': 'Central Pennsylvania' },
     photos: [
-      // Pittsburgh, PA
+      // Pittsburgh
       pittsburgh('ashwin-boonseek.jpg'),
       pittsburgh('beeler-tlee-mirror-dusk-1.jpg'),
       pittsburgh('beeler-tlee-mirror-dusk-2.jpg'),
@@ -307,44 +295,14 @@ export const locations = [
       pittsburgh('two-orange-jumpsuits-1.jpg'),
       pittsburgh('two-orange-jumpsuits-2.jpg'),
       pittsburgh('yellow-flowers-on-beeler-street.jpg'),
-      // Central Pennsylvania
-      paFarm('fam-at-farm.jpg'),
-      paFarm('farmhouse.jpg'),
-    ],
-  },
-  {
-    id: 'sierra-nevada',
-    name: 'Sierra Nevada',
-    lat: 38.4810,
-    lng: -119.7854,
-    places: { 'yosemite': 'Yosemite', 'tahoe': 'Lake Tahoe' },
-    photos: [
-      // Yosemite
-      yosemite('horse-by-stream.jpg'),
-      yosemite('pink-flowers.jpg'),
-      yosemite('porsche.jpg'),
-      yosemite('ronit-ishaan-adam-ethan.jpg'),
-      yosemite('stream-and-mountain.jpg'),
-      yosemite('stream-blur-1.jpg'),
-      yosemite('stream-blur-2.jpg'),
-      yosemite('tree-trunk-and-yellow-flowers.jpg'),
-      // Lake Tahoe
-      tahoe('americas-best-beware-of-trains.jpg'),
-      tahoe('americas-best-snowy-playground-lake.jpg'),
-      tahoe('americas-best-two-chairs.jpg'),
-    ],
-  },
-  {
-    id: 'villanova',
-    name: 'Villanova',
-    lat: 40.0387,
-    lng: -75.3438,
-    places: { 'villanova': 'Villanova, PA' },
-    photos: [
+      // Villanova
       villanova('ac-outside-lab.jpg'),
       villanova('indoor-outdoor.jpg'),
       villanova('trees.jpg'),
       villanova('white-flowers-fence.jpg'),
+      // Central Pennsylvania
+      paFarm('fam-at-farm.jpg'),
+      paFarm('farmhouse.jpg'),
     ],
   },
 ];
