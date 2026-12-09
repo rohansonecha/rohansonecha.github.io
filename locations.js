@@ -1,5 +1,8 @@
 // To exclude a photo, prefix its line with // — to include, remove the //.
 // Order in the array = order in the lightbox.
+// name labels the pin on the globe. places maps each image folder in the pin to
+// the place the lightbox shows for its photos ("Acadia, ME"); a pin can
+// cover several places. Old place URLs that moved are in MOVED in build-travel.py.
 
 const make = (dir) => (file) => `images/${dir}/${file}`;
 
@@ -29,6 +32,7 @@ export const locations = [
     name: 'San Francisco',
     lat: 37.7749,
     lng: -122.4194,
+    places: { 'sf': 'San Francisco, CA' },
     photos: [
       sf('chinatown-man-lurking.jpg'),
       sf('ferry-building-interior.jpg'),
@@ -50,6 +54,7 @@ export const locations = [
     name: 'Ahmedabad',
     lat: 23.0225,
     lng: 72.5714,
+    places: { 'ahmedabad': 'Ahmedabad' },
     photos: [
       ahm('under-the-neem-tree.jpg'),
       ahm('woman-and-bulls-janak-farm.jpg'),
@@ -82,11 +87,17 @@ export const locations = [
     ],
   },
   {
-    id: 'atitlan',
-    name: 'Lake Atitlán',
-    lat: 14.6911,
-    lng: -91.2025,
+    id: 'guatemala',
+    name: 'Guatemala',
+    lat: 14.6249,
+    lng: -90.9660,
+    places: { 'antigua': 'Antigua', 'atitlan': 'Lake Atitlán' },
     photos: [
+      // Antigua
+      antigua('housing-complex-reflection.jpg'),
+      antigua('housing-complex-volcano.jpg'),
+      antigua('yellow-threshold-reflection.jpg'),
+      // Lake Atitlán
       // atl('ria.jpg'),
       // atl('rohan-1.jpg'),
       // atl('rohan-2.jpg'),
@@ -95,10 +106,11 @@ export const locations = [
     ],
   },
   {
-    id: 'acadia',
-    name: 'Acadia National Park',
+    id: 'maine',
+    name: 'Maine',
     lat: 44.3386,
     lng: -68.2733,
+    places: { 'acadia': 'Acadia, ME' },
     photos: [
       acadia('colors.jpg'),
       acadia('colors-4.jpg'),
@@ -107,36 +119,47 @@ export const locations = [
     ],
   },
   {
-    id: 'antigua',
-    name: 'Antigua, Guatemala',
-    lat: 14.5586,
-    lng: -90.7295,
+    id: 'peninsula',
+    name: 'Peninsula',
+    lat: 37.4328,
+    lng: -122.2239,
+    places: { 'lah': 'Los Altos Hills', 'baylands': 'Palo Alto Baylands', 'hmb': 'Half Moon Bay' },
     photos: [
-      antigua('housing-complex-reflection.jpg'),
-      antigua('housing-complex-volcano.jpg'),
-      antigua('yellow-threshold-reflection.jpg'),
-    ],
-  },
-  {
-    id: 'baylands',
-    name: 'Palo Alto Baylands',
-    lat: 37.4530,
-    lng: -122.1056,
-    photos: [
+      // Los Altos Hills
+      lah('blurry-tree.jpg'),
+      lah('blurry-tree-and-signs.jpg'),
+      lah('deer-byrne-preserve.jpg'),
+      lah('horse-amigo.jpg'),
+      lah('horse-stall.jpg'),
+      lah('ishaan-byrne-preserve.jpg'),
+      lah('modern-house-old-fence-lah.jpg'),
+      lah('natasha-horse-byrne-preserve.jpg'),
+      lah('old-house-bathtub-virgin-mary.jpg'),
+      lah('orange-flowers-byrne-preserve.jpg'),
+      lah('orange-tree-moss.jpg'),
+      lah('seesaw.jpg'),
+      lah('westwind-barn-long-exposure.jpg'),
+      // Palo Alto Baylands
       baylands('bird-structures.jpg'),
       baylands('mummy-and-lu.jpg'),
       baylands('mummy-wildflowers.jpg'),
       baylands('yellow-flowers-reflection.jpg'),
       baylands('yellow-wildflowers.jpg'),
       baylands('yellow-wildflowers-bee.jpg'),
+      // Half Moon Bay
+      hmb('ocean-and-rocks.jpg'),
+      hmb('pink-wildflowers-ocean.jpg'),
+      hmb('yellow-wildflowers.jpg'),
     ],
   },
   {
-    id: 'davenport',
-    name: 'Davenport',
-    lat: 37.0086,
-    lng: -122.1942,
+    id: 'santa-cruz',
+    name: 'Santa Cruz',
+    lat: 37.0102,
+    lng: -122.1125,
+    places: { 'davenport': 'Davenport', 'santa-cruz': 'Santa Cruz' },
     photos: [
+      // Davenport
       davenport('ethan.jpg'),
       davenport('factory-framed-by-trees.jpg'),
       davenport('floating-tree.jpg'),
@@ -154,14 +177,18 @@ export const locations = [
       davenport('trees-structure-yellow-flowers-2.jpg'),
       davenport('white-flower-trail.jpg'),
       davenport('yellow-flowers.jpg'),
+      // Santa Cruz
+      santaCruz('park-electricity-pole-landscape.jpg'),
     ],
   },
   {
-    id: 'hallstatt',
-    name: 'Hallstatt',
-    lat: 47.5622,
-    lng: 13.6493,
+    id: 'austria',
+    name: 'Austria',
+    lat: 47.6859,
+    lng: 13.3522,
+    places: { 'hallstatt': 'Hallstatt', 'salzburg': 'Salzburg' },
     photos: [
+      // Hallstatt
       hallstatt('alps-roofline.jpg'),
       hallstatt('black-llama.jpg'),
       hallstatt('castle-across-the-lake.jpg'),
@@ -172,38 +199,10 @@ export const locations = [
       hallstatt('rohan-top-of-mountain.jpg'),
       hallstatt('tree-like-a-vine.jpg'),
       hallstatt('wooden-homes.jpg'),
-    ],
-  },
-  {
-    id: 'hmb',
-    name: 'Half Moon Bay',
-    lat: 37.4636,
-    lng: -122.4286,
-    photos: [
-      hmb('ocean-and-rocks.jpg'),
-      hmb('pink-wildflowers-ocean.jpg'),
-      hmb('yellow-wildflowers.jpg'),
-    ],
-  },
-  {
-    id: 'lah',
-    name: 'Los Altos Hills',
-    lat: 37.3819,
-    lng: -122.1376,
-    photos: [
-      lah('blurry-tree.jpg'),
-      lah('blurry-tree-and-signs.jpg'),
-      lah('deer-byrne-preserve.jpg'),
-      lah('horse-amigo.jpg'),
-      lah('horse-stall.jpg'),
-      lah('ishaan-byrne-preserve.jpg'),
-      lah('modern-house-old-fence-lah.jpg'),
-      lah('natasha-horse-byrne-preserve.jpg'),
-      lah('old-house-bathtub-virgin-mary.jpg'),
-      lah('orange-flowers-byrne-preserve.jpg'),
-      lah('orange-tree-moss.jpg'),
-      lah('seesaw.jpg'),
-      lah('westwind-barn-long-exposure.jpg'),
+      // Salzburg
+      salzburg('dusk-fortress-hohensalzburg.jpg'),
+      salzburg('green-and-pink-pastel-buildings.jpg'),
+      salzburg('hotel-clock-tower.jpg'),
     ],
   },
   {
@@ -211,6 +210,7 @@ export const locations = [
     name: 'Napa',
     lat: 38.2975,
     lng: -122.2869,
+    places: { 'napa': 'Napa, CA' },
     photos: [
       napa('larissa-ananya-natasha.jpg'),
       napa('larissa-natasha-foy-napa.jpg'),
@@ -218,10 +218,11 @@ export const locations = [
     ],
   },
   {
-    id: 'nyc',
-    name: 'New York City',
+    id: 'new-york',
+    name: 'New York',
     lat: 40.7128,
     lng: -74.0060,
+    places: { 'nyc': 'New York, NY' },
     photos: [
       nyc('dumbo-nana-raj-nani-indian-food.jpg'),
       nyc('dumbo-nani-in-red.jpg'),
@@ -230,21 +231,13 @@ export const locations = [
     ],
   },
   {
-    id: 'pa-farm',
-    name: 'Pennsylvania',
-    lat: 41.2033,
-    lng: -77.1945,
-    photos: [
-      paFarm('fam-at-farm.jpg'),
-      paFarm('farmhouse.jpg'),
-    ],
-  },
-  {
     id: 'pittsburgh',
     name: 'Pittsburgh',
     lat: 40.4406,
     lng: -79.9959,
+    places: { 'pittsburgh': 'Pittsburgh, PA', 'pa-farm': 'Central Pennsylvania' },
     photos: [
+      // Pittsburgh, PA
       pittsburgh('ashwin-boonseek.jpg'),
       pittsburgh('beeler-tlee-mirror-dusk-1.jpg'),
       pittsburgh('beeler-tlee-mirror-dusk-2.jpg'),
@@ -314,34 +307,28 @@ export const locations = [
       pittsburgh('two-orange-jumpsuits-1.jpg'),
       pittsburgh('two-orange-jumpsuits-2.jpg'),
       pittsburgh('yellow-flowers-on-beeler-street.jpg'),
+      // Central Pennsylvania
+      paFarm('fam-at-farm.jpg'),
+      paFarm('farmhouse.jpg'),
     ],
   },
   {
-    id: 'salzburg',
-    name: 'Salzburg',
-    lat: 47.8095,
-    lng: 13.0550,
+    id: 'sierra-nevada',
+    name: 'Sierra Nevada',
+    lat: 38.4810,
+    lng: -119.7854,
+    places: { 'yosemite': 'Yosemite', 'tahoe': 'Lake Tahoe' },
     photos: [
-      salzburg('dusk-fortress-hohensalzburg.jpg'),
-      salzburg('green-and-pink-pastel-buildings.jpg'),
-      salzburg('hotel-clock-tower.jpg'),
-    ],
-  },
-  {
-    id: 'santa-cruz',
-    name: 'Santa Cruz',
-    lat: 37.0117,
-    lng: -122.0308,
-    photos: [
-      santaCruz('park-electricity-pole-landscape.jpg'),
-    ],
-  },
-  {
-    id: 'tahoe',
-    name: 'Lake Tahoe',
-    lat: 39.0968,
-    lng: -120.0324,
-    photos: [
+      // Yosemite
+      yosemite('horse-by-stream.jpg'),
+      yosemite('pink-flowers.jpg'),
+      yosemite('porsche.jpg'),
+      yosemite('ronit-ishaan-adam-ethan.jpg'),
+      yosemite('stream-and-mountain.jpg'),
+      yosemite('stream-blur-1.jpg'),
+      yosemite('stream-blur-2.jpg'),
+      yosemite('tree-trunk-and-yellow-flowers.jpg'),
+      // Lake Tahoe
       tahoe('americas-best-beware-of-trains.jpg'),
       tahoe('americas-best-snowy-playground-lake.jpg'),
       tahoe('americas-best-two-chairs.jpg'),
@@ -352,27 +339,12 @@ export const locations = [
     name: 'Villanova',
     lat: 40.0387,
     lng: -75.3438,
+    places: { 'villanova': 'Villanova, PA' },
     photos: [
       villanova('ac-outside-lab.jpg'),
       villanova('indoor-outdoor.jpg'),
       villanova('trees.jpg'),
       villanova('white-flowers-fence.jpg'),
-    ],
-  },
-  {
-    id: 'yosemite',
-    name: 'Yosemite',
-    lat: 37.8651,
-    lng: -119.5383,
-    photos: [
-      yosemite('horse-by-stream.jpg'),
-      yosemite('pink-flowers.jpg'),
-      yosemite('porsche.jpg'),
-      yosemite('ronit-ishaan-adam-ethan.jpg'),
-      yosemite('stream-and-mountain.jpg'),
-      yosemite('stream-blur-1.jpg'),
-      yosemite('stream-blur-2.jpg'),
-      yosemite('tree-trunk-and-yellow-flowers.jpg'),
     ],
   },
 ];

@@ -4,6 +4,7 @@
 One page per URL, so GitHub Pages serves each with status 200:
   index.html, travel.html, travel/index.html   -> the globe (/, /travel)
   travel/<id>.html                             -> one place (/travel/<id>)
+  travel/<old id>.html                         -> redirect, for places merged or renamed (MOVED)
 <id> is each place's id in locations.js. travel-route.js opens the place.
 Run after editing travel.template.html or adding/removing a place.
 --check: write nothing; exit 1 if any page is missing, stale or extra.
@@ -16,6 +17,45 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 SITE_URL = 'https://rohansonecha.github.io'
 SITE = 'Rohan Sonecha'
+
+# Old place URLs: old id -> (pin id, image folder to start at, or None for the first photo).
+MOVED = {
+    'acadia': ('maine', None),
+    'nyc': ('new-york', None),
+    'antigua': ('guatemala', 'antigua'),
+    'atitlan': ('guatemala', 'atitlan'),
+    'lah': ('peninsula', 'lah'),
+    'baylands': ('peninsula', 'baylands'),
+    'hmb': ('peninsula', 'hmb'),
+    'davenport': ('santa-cruz', 'davenport'),
+    'hallstatt': ('austria', 'hallstatt'),
+    'salzburg': ('austria', 'salzburg'),
+    'pa-farm': ('pittsburgh', 'pa-farm'),
+    'yosemite': ('sierra-nevada', 'yosemite'),
+    'tahoe': ('sierra-nevada', 'tahoe'),
+}
+
+REDIRECT = '''<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="robots" content="noindex">
+  <title>{site}</title>
+  <link rel="canonical" href="{url}">
+  <meta http-equiv="refresh" content="0; url={target}">
+  <script>location.replace({target_js});</script>
+</head>
+<body>
+  <p><a href="{target}">{site} · Travel</a></p>
+</body>
+</html>
+'''
+
+
+def redirect(pid, folder):
+    target = f'/travel/{pid}' + (f'#{folder}' if folder else '')
+    return REDIRECT.format(site=html.escape(SITE), url=html.escape(SITE_URL + '/travel/' + pid),
+                           target=html.escape(target), target_js=repr(target))
 
 
 def places():
@@ -45,6 +85,13 @@ def pages():
         out[f'travel/{pid}.html'] = render(
             template, f'{SITE} · Travel · {name}',
             f'Photos from {name} by {SITE}.', f'/travel/{pid}')
+    ids = {pid for pid, _ in places()}
+    for old, (pid, folder) in MOVED.items():
+        if old in ids:
+            sys.exit(f'build-travel.py: {old!r} is in MOVED and is also a place in locations.js')
+        if pid not in ids:
+            sys.exit(f'build-travel.py: MOVED sends {old!r} to {pid!r}, which is not a place')
+        out[f'travel/{old}.html'] = redirect(pid, folder)
     return out
 
 

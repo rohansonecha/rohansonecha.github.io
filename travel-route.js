@@ -44,6 +44,8 @@ window.addEventListener('popstate', () => {
 // reload keeps the history as it is; a fresh visit gets the canonical URL, and
 // a fresh visit to a place gets a /travel entry under it so Back shows the globe.
 const first = placeFromPath(window.location.pathname);
+// Old place URLs redirect to /travel/<pin>#<folder> (build-travel.py): start at that place's photos.
+const start = first ? lightbox.firstIndexOf(first, decodeURIComponent(window.location.hash.slice(1))) : 0;
 if (history.state && 'place' in history.state) {
   if (first) history.replaceState({ place: first.id }, '', placeUrl(first));
   else history.replaceState({ place: null }, '', '/travel');
@@ -51,4 +53,4 @@ if (history.state && 'place' in history.state) {
   history.replaceState({ place: null }, '', '/travel');
   if (first) history.pushState({ place: first.id }, '', placeUrl(first));
 }
-if (first) lightbox.ready.then(() => { if (placeFromPath(window.location.pathname) === first) lightbox.open(first); });
+if (first) lightbox.ready.then(() => { if (placeFromPath(window.location.pathname) === first) lightbox.open(first, start); });

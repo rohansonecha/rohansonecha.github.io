@@ -103,24 +103,36 @@ function preloadNeighbours() {
     });
 }
 
+// Where a photo was taken ("Acadia, ME"), from its image folder
+// (images/<folder>/...); the pin's name if the folder has no entry.
+function placeOf(loc, path) {
+  return loc.places?.[path.split('/')[1]] || loc.name;
+}
+
+// Index of the first photo from an image folder, or 0 if the pin has none.
+export function firstIndexOf(loc, folder) {
+  return Math.max(0, loc.photos.findIndex((p) => p.split('/')[1] === folder));
+}
+
 function render() {
   if (!location) return;
   const photos = location.photos;
   setImage(imgEl, photos[index]);
   imgEl.alt = altFromPath(photos[index]);
-  titleEl.textContent = location.name;
+  titleEl.textContent = placeOf(location, photos[index]);
   counterEl.textContent = `${index + 1} / ${photos.length}`;
   prevBtn.disabled = index === 0;
   nextBtn.disabled = index === photos.length - 1;
   preloadNeighbours();
 }
 
-export function open(loc) {
+// start: index of the first photo to show.
+export function open(loc, start = 0) {
   pressOnBackdrop = false; // a stale press from an earlier session must not close this one
-  if (overlay.classList.contains('open')) { location = loc; index = 0; render(); return; }
+  if (overlay.classList.contains('open')) { location = loc; index = start; render(); return; }
   returnFocusEl = document.activeElement;
   location = loc;
-  index = 0;
+  index = start;
   render();
   overlay.classList.add('open');
   overlay.inert = false;
