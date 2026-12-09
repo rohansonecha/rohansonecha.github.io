@@ -350,7 +350,7 @@ body.globe-page {
   outline-offset: 4px;
 }
 
-/* Top padding = header (1.75rem + 26px name ≈ 3.875rem) + 2.5rem gap,
+/* Top padding = header (1.75rem + 26px name ≈ 3.375rem) + 3rem gap,
    so the first card clears the absolute header. */
 .page {
   max-width: 54rem;
