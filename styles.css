@@ -132,6 +132,8 @@ header {
   font-size: 11px;
   letter-spacing: var(--track-body);
   color: var(--muted);
+  white-space: nowrap;
+  flex: none;
 }
 
 .lightbox-prev,
