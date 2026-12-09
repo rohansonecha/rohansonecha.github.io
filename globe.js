@@ -522,14 +522,24 @@ function unproject(x, y) {
 }
 
 // Turn the globe until map point [lng, lat] lies under canvas point (x, y). Each
-// drag undershoots, so it repeats until the point is within 0.01 px.
+// drag undershoots, so it repeats until the point is within 0.01 px. With no
+// roll, a point can only reach |x - cx| <= R * zoom * cos(lat): past that it aims
+// at the nearest reachable x, and if the point would end on the back of the
+// globe the view stays where it was. Either way the point slips.
 function turnTo(anchor, x, y) {
+  const lim = 0.98 * R * zoom * Math.cos(anchor[1] * D);
+  x = cx + clamp(x - cx, -lim, lim);
+  const start = { lam: view.lam, phi: view.phi };
   const k = 57.3 / (R * zoom);
   for (let i = 0; i < 50; i++) {
     const [px, py] = project(R * zoom, cx, cy)(anchor[0], anchor[1]);
     if (Math.abs(x - px) < 0.01 && Math.abs(y - py) < 0.01) break;
     view.lam -= (x - px) * k;
     view.phi = clamp(view.phi + (y - py) * k, -85, 85);
+  }
+  if (project(R * zoom, cx, cy)(anchor[0], anchor[1])[2] < 0.05) {
+    view.lam = start.lam;
+    view.phi = start.phi;
   }
 }
 
@@ -604,6 +614,14 @@ const touches = new Map(); // touch pointer id -> { x, y } client px, anywhere o
 let pinch = null; // two-finger zoom: { d0, z0, anchor: [lng, lat] under the start midpoint, or null }
 const touchPair = () => [...touches.values()].slice(0, 2);
 
+// Start (or restart) a pinch from the first two touches: their spread, the zoom
+// now, and the map point under their midpoint.
+function startPinch() {
+  const [a, b] = touchPair();
+  const [mx, my] = toCanvas((a.x + b.x) / 2, (a.y + b.y) / 2);
+  pinch = { d0: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), z0: zoom, anchor: unproject(mx, my) };
+}
+
 overlay.addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'mouse' && e.button !== 0) return; // left button only
   if (e.pointerType === 'touch') {
@@ -613,9 +631,7 @@ overlay.addEventListener('pointerdown', (e) => {
     if (touches.size >= 2) {
       press = null;
       if (touches.size === 2) {
-        const [a, b] = touchPair();
-        const [mx, my] = toCanvas((a.x + b.x) / 2, (a.y + b.y) / 2);
-        pinch = { d0: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), z0: zoom, anchor: unproject(mx, my) };
+        startPinch();
         held = true;
         pause();
       }
@@ -678,8 +694,12 @@ overlay.addEventListener('pointermove', (e) => {
 });
 
 function endPress(e, cancelled) {
-  touches.delete(e.pointerId);
-  if (pinch && touches.size < 2) pinch = null; // the finger left behind does nothing until lifted
+  if (touches.delete(e.pointerId) && pinch) {
+    // Two or more left: carry on with the new first pair, without a jump. One
+    // left: it does nothing until lifted.
+    if (touches.size >= 2) startPinch();
+    else pinch = null;
+  }
   activePointers.delete(e.pointerId);
   if (overlay.hasPointerCapture(e.pointerId)) overlay.releasePointerCapture(e.pointerId);
   if (!press || press.id !== e.pointerId) {
@@ -727,7 +747,7 @@ overlay.addEventListener(
     pause();
     if (e.ctrlKey) {
       // Trackpad pinch (Chrome, Firefox) and Ctrl+scroll zoom the globe.
-      const dy = clamp(e.deltaY * (e.deltaMode === 1 ? 16 : 1), -50, 50);
+      const dy = clamp(e.deltaY * (e.deltaMode === 1 ? 16 : 1), -25, 25);
       const [x, y] = toCanvas(e.clientX, e.clientY);
       zoomAt(zoom * Math.exp(-dy * 0.01), x, y);
       return;
