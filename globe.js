@@ -504,18 +504,41 @@ function toCanvas(clientX, clientY) {
   return [clientX - rect.left, clientY - rect.top];
 }
 
-// Set the zoom, keeping the map point under canvas point (x, y) in place: exact
-// at the centre, close elsewhere. It works as a drag of (1 - z1/z0) times the
-// point's offset from the centre.
+// Map point [lng, lat] under canvas point (x, y) for the current view and zoom,
+// or null off the sphere. The inverse of project(), as in the land shader.
+function unproject(x, y) {
+  const r = R * zoom;
+  const dx = (x - cx) / r;
+  const dy = (cy - y) / r; // y up
+  const q = dx * dx + dy * dy;
+  if (q >= 1) return null;
+  const cc = Math.sqrt(1 - q);
+  const p0 = view.phi * D;
+  const s0 = Math.sin(p0);
+  const c0 = Math.cos(p0);
+  const lat = Math.asin(clamp(cc * s0 + dy * c0, -1, 1)) / D;
+  const lng = view.lam + Math.atan2(dx, cc * c0 - dy * s0) / D;
+  return [lng, lat];
+}
+
+// Set the zoom, keeping the map point under canvas point (x, y) in place. After
+// the zoom, turn the globe by small drags until that point is back under (x, y);
+// each drag undershoots, so 8 steps settle well under a pixel.
 function zoomAt(z, x, y) {
   const z0 = zoom;
   const z1 = clamp(z, ZOOM_MIN, ZOOM_MAX);
   pause();
   if (z1 === z0 || !R) return;
+  const anchor = unproject(x, y);
   zoom = z1;
-  const k = (57.3 / (R * z1)) * (1 - z1 / z0);
-  view.lam -= (x - cx) * k;
-  view.phi = clamp(view.phi + (y - cy) * k, -85, 85);
+  if (anchor) {
+    const k = 57.3 / (R * z1);
+    for (let i = 0; i < 8; i++) {
+      const [px, py] = project(R * z1, cx, cy)(anchor[0], anchor[1]);
+      view.lam -= (x - px) * k;
+      view.phi = clamp(view.phi + (y - py) * k, -85, 85);
+    }
+  }
   dirty = true;
 }
 
@@ -777,6 +800,8 @@ window.__globe = {
   zoomRange: () => [ZOOM_MIN, ZOOM_MAX],
   // Zoom about the centre (clamped to the range); pauses the spin like any input.
   setZoom: (z) => zoomAt(z, cx, cy),
+  // Map point [lng, lat] under a client point, or null off the sphere.
+  unproject: (clientX, clientY) => unproject(...toCanvas(clientX, clientY)),
   // The ring in client px: its size and place must not change with zoom.
   ring: () => {
     const rect = overlay.getBoundingClientRect();
