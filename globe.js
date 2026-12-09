@@ -353,7 +353,7 @@ function render() {
   ctx.stroke();
 
   // Pins: a red dot with a page-colour outline; names keep clear of it, and it
-  // has a 44px tap target. The hovered one gets a ring.
+  // has a 44px tap target. The hovered one grows a little; its name turns red and underlined.
   const occ = [];
   hits = [];
   pinsDrawn = [];
@@ -372,13 +372,6 @@ function render() {
     ctx.lineWidth = 1.5;
     ctx.strokeStyle = theme.bg;
     ctx.stroke();
-    if (place === hovered) {
-      ctx.beginPath();
-      ctx.arc(x, y, 7, 0, 2 * Math.PI);
-      ctx.lineWidth = 1.5;
-      ctx.strokeStyle = theme.red;
-      ctx.stroke();
-    }
   }
 
   // Names: greedy placement, the places with most photos first. Each tries six
