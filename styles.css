@@ -6,7 +6,6 @@
   --muted: #746960;
   --lightbox-bg: #fffbf4;
   --globe-red: #ac312c;
-  --globe-land: #ece4d7;
   --globe-line: #3d342b;
   --border: #e4dccf;
 }
@@ -18,7 +17,6 @@
     --muted: #a8a29a;
     --lightbox-bg: #16140f;
     --globe-red: #d65a4c;
-    --globe-land: #2b2823;
     --globe-line: #c0bcb5;
     --border: #38332c;
   }
@@ -170,8 +168,7 @@ header {
   inset: 0;
 }
 
-#globe,
-#globe-land {
+#globe {
   position: absolute;
   inset: 0;
   display: block;
@@ -179,7 +176,6 @@ header {
   height: 100%;
 }
 #globe { touch-action: none; } /* a pinch zooms the globe (globe.js) */
-#globe-land { pointer-events: none; }
 
 /* Place list: visually hidden until keyboard focus enters it, then shown as a
    small panel bottom-left. Mouse users see only the globe. */
