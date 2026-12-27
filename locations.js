@@ -2,7 +2,11 @@
 // Order in the array = order in the lightbox.
 // name labels the pin on the globe. places maps each image folder in the pin to
 // the place the lightbox shows for its photos ("New York, NY"); a pin can
-// cover several places. Old place URLs that moved are in MOVED in build-travel.py.
+// cover several places.
+// One photo can have its own label: 'sf/x.jpg': 'Napa' in places wins over 'sf'.
+// A pin with no live photo is left off the site.
+// _organizer/ reads and writes this file; it stops at a line it does not know.
+// Old place URLs that moved are in MOVED in build-travel.py.
 
 const make = (dir) => (file) => `images/${dir}/${file}`;
 
@@ -103,7 +107,7 @@ export const locations = [
     lng: -122.4194,
     places: { 'sf': 'San Francisco', 'lah': 'Los Altos Hills', 'baylands': 'Palo Alto Baylands', 'hmb': 'Half Moon Bay', 'davenport': 'Davenport', 'santa-cruz': 'Santa Cruz', 'napa': 'Napa', 'yosemite': 'Yosemite', 'tahoe': 'Lake Tahoe' },
     photos: [
-      // Davenport (opening photos)
+      // Davenport
       davenport('ethan.jpg'),
       davenport('ocean-structure.jpg'),
       davenport('rv-factory.jpg'),
@@ -147,7 +151,7 @@ export const locations = [
       hmb('ocean-and-rocks.jpg'),
       hmb('pink-wildflowers-ocean.jpg'),
       hmb('yellow-wildflowers.jpg'),
-      // Davenport (the rest)
+      // Davenport
       davenport('factory-framed-by-trees.jpg'),
       davenport('floating-tree.jpg'),
       davenport('foam-and-moss-1.jpg'),
@@ -306,4 +310,4 @@ export const locations = [
       paFarm('farmhouse.jpg'),
     ],
   },
-];
+].filter((loc) => loc.photos.length > 0);
