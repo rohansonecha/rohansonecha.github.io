@@ -13,7 +13,7 @@ async function call(method, path, body) {
 
 export const load = () => call('GET', 'state');
 export const save = (rev, draft) => call('PUT', 'draft', { rev, draft });
-export const publish = (rev, message) => call('POST', 'publish', { rev, message });
+export const publish = (rev, message, draft) => call('POST', 'publish', { rev, message, draft });
 export const restorePrevious = (rev) => call('POST', 'restore', { rev });
 export const thumb = (path) => '/' + path.replace(/^images\//, 'images-sized/').replace(/\.jpe?g$/i, '-1000.webp');
 export const full = (path) => '/' + path.replace(/^images\//, 'images-sized/').replace(/\.jpe?g$/i, '-2000.webp');

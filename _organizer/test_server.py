@@ -83,6 +83,10 @@ class Base(unittest.TestCase):
         change(draft)
         return self.store.save(state['rev'], draft)['rev'], draft
 
+    def publish(self, rev, message):
+        """Publish the way the page does: with the draft that the server has."""
+        return self.store.publish(rev, message, self.store.draft)
+
     def on_main(self, file='locations.js'):
         return git(self.bare, 'show', f'main:{file}')
 
@@ -166,7 +170,7 @@ class StoreTest(Base):
     def test_publish_pushes_one_commit(self):
         before = git(self.bare, 'rev-parse', 'main').strip()
         rev, draft = self.edit(lambda d: (hide_first(d), reverse_maine(d)))
-        done = self.store.publish(rev, 'Hide 1 photo in India\nReorder Maine')
+        done = self.publish(rev, 'Hide 1 photo in India\nReorder Maine')
         self.assertEqual(git(self.bare, 'rev-parse', 'main^').strip(), before)
         self.assertEqual(model.draft_of(model.parse(self.on_main())), draft)
         self.assertEqual(git(self.bare, 'log', '-1', '--format=%B', 'main').strip(),
@@ -178,7 +182,7 @@ class StoreTest(Base):
         self.assertEqual(done['state']['rev'], rev + 1)
         self.assertTrue(done['state']['canRestore'])
         self.assert_clean()
-        self.refused(400, self.store.publish, rev + 1, 'again')
+        self.refused(400, self.store.publish, rev + 1, 'again', draft)
 
     def test_push_failure_keeps_the_draft(self):
         hook = self.bare / 'hooks/pre-receive'
@@ -186,20 +190,100 @@ class StoreTest(Base):
         hook.write_text('#!/bin/sh\nexit 1\n')
         hook.chmod(0o755)
         rev, draft = self.edit(add_napa)
-        self.assertIn('Nothing was published: ', self.refused(502, self.store.publish, rev, 'New location Napa'))
+        self.assertIn('Nothing was published: ', self.refused(502, self.publish, rev, 'New location Napa'))
         self.assert_clean()
         state = self.store.state()
         self.assertEqual((state['draft'], state['rev']), (draft, rev))
         hook.unlink()
-        self.store.publish(rev, 'New location Napa')
+        self.publish(rev, 'New location Napa')
         self.assertEqual(model.draft_of(model.parse(self.on_main())), draft)
+
+    def test_publish_of_another_draft_is_refused(self):
+        rev, draft = self.edit(hide_first)
+        newer = copy.deepcopy(draft)
+        reverse_maine(newer)
+        for other in (newer, self.store.state()['live'], None):
+            self.assertEqual(self.refused(409, self.store.publish, rev, 'x', other), server.STALE)
+        self.assertEqual(self.on_main(), self.start)
+        self.assertEqual((self.store.draft, self.store.rev), (draft, rev))
+
+    def break_push(self, really_push, then_offline=False):
+        """git push reports a failure, after it did or did not reach GitHub."""
+        real = self.store.git
+
+        def fake(*args, **kwargs):
+            if args[0] != 'push':
+                return real(*args, **kwargs)
+            if really_push:
+                real(*args, **kwargs)
+            if then_offline:
+                self.bare.rename(self.tmp / 'gone.git')
+            raise server.Problem(502, 'git push took longer than 60 seconds')
+
+        return mock.patch.object(self.store, 'git', fake)
+
+    def test_push_that_arrived_but_failed_is_published(self):
+        rev, draft = self.edit(hide_first)
+        with self.break_push(True):
+            done = self.publish(rev, 'Hide 1 photo in India')
+        self.assertIn('Live on', done['message'])
+        self.assertEqual(model.draft_of(model.parse(self.on_main())), draft)
+        self.assertIsNone(self.store.draft)
+        self.assertFalse(self.store.marker.exists())
+        self.assert_clean()
+
+    def test_push_failure_without_an_answer_is_not_called_unpublished(self):
+        rev, draft = self.edit(hide_first)
+        with self.break_push(True, then_offline=True):
+            self.assertEqual(self.refused(502, self.publish, rev, 'Hide 1 photo in India'), server.UNSURE)
+        self.assertEqual(self.store.draft, draft)
+        self.assertFalse(self.store.marker.exists())
+        (self.tmp / 'gone.git').rename(self.bare)
+        state = self.store.state()  # it had arrived
+        self.assertEqual((state['live'], state['draft']), (draft, draft))
+        self.assertIsNone(self.store.draft)
+        self.assert_clean()
+
+    def test_start_after_a_stop_in_the_middle_of_publish(self):
+        for stop_at in ('add', 'commit', 'push'):
+            with self.subTest(stop_at):
+                rev, draft = self.edit(lambda d: (hide_first(d), add_napa(d)) if stop_at == 'add' else None)
+                real = self.store.git
+
+                def stop(*args, **kwargs):
+                    if args[0] == stop_at:
+                        raise KeyboardInterrupt
+                    return real(*args, **kwargs)
+
+                with mock.patch.object(self.store, 'git', stop), self.assertRaises(KeyboardInterrupt):
+                    self.publish(rev, 'x')
+                with self.assertRaises(SystemExit):
+                    server.check_site(self.site)
+                httpd = server.make_server(self.site, self.tmp / 'data', 0)
+                httpd.server_close()
+                self.store = httpd.RequestHandlerClass.store
+                self.assert_clean()
+                self.assertFalse(self.store.marker.exists())
+                self.assertEqual(self.store.draft, draft)
+        self.publish(self.store.rev, 'x')
+        self.assertEqual(model.draft_of(model.parse(self.on_main())), draft)
+
+    def test_start_with_foreign_changes_resets_nothing(self):
+        changed = self.site / 'index.html'
+        changed.write_text('mine')
+        for marker in (None, str(self.other)):  # none, or one of a server on another clone
+            if marker:
+                self.store.marker.write_text(marker)
+            with self.assertRaisesRegex(SystemExit, 'not committed'):
+                server.make_server(self.site, self.tmp / 'data', 0)
+            self.assertEqual(changed.read_text(), 'mine')
 
     def test_offline_keeps_working_but_does_not_publish(self):
         rev, draft = self.edit(hide_first)
         self.bare.rename(self.tmp / 'gone.git')
         state = self.store.state()
         self.assertEqual((state['notice'], state['draft']), (server.OFFLINE, draft))
-        self.refused(502, self.store.publish, rev, 'x')
+        self.refused(502, self.publish, rev, 'x')
 
     def test_main_changed_carries_the_draft(self):
         rev, _ = self.edit(lambda d: pin(d, 'maine')['photos'][0].update(live=False))
@@ -216,18 +300,18 @@ class StoreTest(Base):
     def test_publish_after_main_changed_asks_again(self):
         rev, _ = self.edit(hide_first)
         self.change_main(reverse_maine)
-        self.assertIn('Look at the changes again', self.refused(409, self.store.publish, rev, 'x'))
+        self.assertIn('Look at the changes again', self.refused(409, self.publish, rev, 'x'))
         state = self.store.state()
-        self.store.publish(state['rev'], 'Hide 1 photo in India')
+        self.publish(state['rev'], 'Hide 1 photo in India')
         self.assertEqual(model.draft_of(model.parse(self.on_main())), state['draft'])
 
     def test_restore_last_publish(self):
         rev, _ = self.edit(add_napa)
         self.refused(409, self.store.restore, rev)
-        rev = self.store.publish(rev, 'New location Napa')['state']['rev']
+        rev = self.publish(rev, 'New location Napa')['state']['rev']
         state = self.store.restore(rev)
         self.assertNotEqual(state['draft'], state['live'])
-        self.store.publish(state['rev'], 'Remove location Napa')
+        self.publish(state['rev'], 'Remove location Napa')
         self.assertEqual(self.on_main(), self.start)
         self.assertEqual(self.on_main('travel/napa.html'), (ROOT / 'travel/napa.html').read_text('utf-8'))
         self.change_main(reverse_maine)
@@ -241,11 +325,11 @@ class StoreTest(Base):
             d['pins'].append({'id': 'big-sur', 'name': 'Big Sur', 'lat': 36.27, 'lng': -121.8, 'photos': [photo]})
 
         rev, _ = self.edit(add_big_sur)
-        rev = self.store.publish(rev, 'New location Big Sur')['state']['rev']
+        rev = self.publish(rev, 'New location Big Sur')['state']['rev']
         self.assertIn('travel/big-sur.html', git(self.bare, 'ls-tree', '-r', '--name-only', 'main'))
         self.store.restore(rev)
         rev, draft = self.edit(hide_first)
-        self.store.publish(rev, 'Remove location Big Sur')
+        self.publish(rev, 'Remove location Big Sur')
         self.assertEqual(model.draft_of(model.parse(self.on_main())), draft)
         self.assertNotIn('big-sur', git(self.bare, 'ls-tree', '-r', '--name-only', 'main'))
         subprocess.run([sys.executable, 'build-travel.py', '--check'], cwd=self.site, check=True)
@@ -255,7 +339,7 @@ class StoreTest(Base):
         self.assertIn('http-equiv="refresh"', self.on_main('travel/napa.html'))
         rev, _ = self.edit(add_napa)
         self.assertTrue(self.store.is_new_pin('napa'))
-        self.store.publish(rev, 'New location Napa')
+        self.publish(rev, 'New location Napa')
         page = self.on_main('travel/napa.html')
         self.assertNotIn('http-equiv="refresh"', page)
         self.assertIn('Photos from Napa', page)
@@ -347,7 +431,7 @@ class HttpTest(Base):
         self.assertEqual(status, 200)
         rev = json.loads(text)['rev']
         self.assertEqual(self.ask('PUT', '/organize/api/draft', {'rev': rev - 1, 'draft': state['live']})[0], 409)
-        status, text, _ = self.ask('POST', '/organize/api/publish', {'rev': rev, 'message': 'Hide 1 photo'})
+        status, text, _ = self.ask('POST', '/organize/api/publish', {'rev': rev, 'message': 'Hide 1 photo', 'draft': state['draft']})
         self.assertEqual(status, 200, text)
         status, text, _ = self.ask('POST', '/organize/api/restore', {'rev': json.loads(text)['state']['rev']})
         self.assertEqual((status, json.loads(text)['draft']), (200, state['live']))
@@ -363,6 +447,20 @@ class HttpTest(Base):
         self.assertEqual(self.ask(*put, None, {'Content-Length': str(10 ** 7)})[0], 413)
         self.assertEqual(self.store.rev, 0)
         self.assertEqual(self.ask(*put, body)[0], 200)
+
+    def test_unknown_host_is_refused(self):
+        body = {'rev': 0, 'draft': self.store.state()['live']}
+        port = self.httpd.server_port
+        for host in ('evil.example', f'evil.example:{port}', 'evil-ts.net', '127.0.0.1.evil.example', ''):
+            for path in ('/', '/organize/api/state', '/locations.js'):
+                status, text, _ = self.ask('GET', path, None, {'Host': host})
+                self.assertEqual((status, json.loads(text)), (403, {'error': 'Unknown host'}), host)
+            self.assertEqual(self.ask('PUT', '/organize/api/draft', body,
+                                      {'Host': host, 'Origin': f'http://{host}'})[0], 403)
+        for host in ('localhost', f'127.0.0.1:{port}', 'box.tail1234.ts.net:8471'):
+            self.assertEqual(self.ask('GET', '/organize/', None, {'Host': host})[0], 200, host)
+        self.assertEqual(self.ask('PUT', '/organize/api/draft', body, {
+            'Host': 'box.tail1234.ts.net:8471', 'Origin': 'https://box.tail1234.ts.net:8471'})[0], 200)
 
     def test_user_header(self):
         with mock.patch.dict(os.environ, {'ORGANIZER_USER': 'me@example.invalid'}):

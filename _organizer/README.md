@@ -36,4 +36,5 @@ hand: the file, its line in `locations.js`, then `./regen-manifest.sh`.
 
 ```bash
 python3 -m unittest discover -s _organizer -p 'test_*.py'
+node --test _organizer/save-queue.test.mjs
 ```

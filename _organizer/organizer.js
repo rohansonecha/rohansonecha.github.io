@@ -1,5 +1,6 @@
 import * as api from './api.js';
 import { describe } from './changes.js';
+import { createSaver } from './save-queue.js';
 
 const $ = (id) => document.getElementById(id);
 const main = $('main');
@@ -41,18 +42,14 @@ function toast(text) {
 }
 
 // ---------- saving ----------
-let saving = Promise.resolve();
-function save() {
-  const snapshot = structuredClone(draft);
-  saving = saving.then(async () => {
-    try {
-      ({ rev } = await api.save(rev, snapshot));
-    } catch (e) {
-      if (e.status === 409) { await reload(); toast('Changed on another device: this page now shows that version'); }
-      else notice(`Not saved: ${e.message}`);
-    }
-  });
-}
+const NOT_SAVED = 'Not saved: ';
+const saver = createSaver({
+  send: async () => { ({ rev } = await api.save(rev, draft)); },
+  reload: async () => { await reload(); toast('Changed on another device: this page now shows that version'); },
+  onError: (e) => notice(NOT_SAVED + e.message),
+  onSaved: () => { if ($('notice').textContent.startsWith(NOT_SAVED)) notice(''); },
+});
+window.addEventListener('beforeunload', (e) => { if (saver.unsaved()) e.preventDefault(); });
 function notice(text) {
   $('notice').textContent = text || '';
   $('notice').hidden = !text;
@@ -62,7 +59,7 @@ function edit(change, message) {
   undoStack.push(structuredClone(draft));
   change();
   render();
-  save();
+  saver.changed();
   if (message) toast(message);
 }
 
@@ -283,7 +280,11 @@ function openDialog(...children) {
 }
 const button = (text, onclick, className = '') => el('button', { type: 'button', textContent: text, onclick, className });
 const row = (...buttons) => el('div', { className: 'row' }, ...buttons);
-dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
+let publishing = false; // the dialog stays open until the server has answered
+dialog.addEventListener('click', (e) => { if (e.target === dialog && !publishing) dialog.close(); });
+dialog.addEventListener('cancel', (e) => { if (publishing) e.preventDefault(); });
+// A browser may close a dialog on a second Escape without asking.
+dialog.addEventListener('close', () => { if (publishing) dialog.showModal(); });
 
 function viewPhoto(path) {
   openDialog(el('img', { src: api.full(path), alt: nameOf(path) }), row(button('Close', () => dialog.close())));
@@ -364,14 +365,22 @@ function editPin(pin, paths = []) {
 
 // message: why the last try to publish needs another look.
 async function review(message = '') {
-  await saving;
+  if (!await saver.flush()) return; // the notice says why
   const changes = describe(live, draft);
+  if (!changes.length) return;
   const error = el('p', { className: 'error', role: 'alert', textContent: message });
+  const busy = (on) => {
+    publishing = on;
+    for (const b of [drop, keep, go]) b.disabled = on;
+    go.textContent = on ? 'Publishing…' : 'Publish now';
+  };
+  const drop = button('Discard all', discard);
+  const keep = button('Keep editing', () => dialog.close());
   const go = button('Publish now', async () => {
-    go.disabled = true;
-    go.textContent = 'Publishing…';
+    busy(true);
     try {
-      const done = await api.publish(rev, changes.map((c) => c.text).join('\n'));
+      const done = await api.publish(rev, changes.map((c) => c.text).join('\n'), draft);
+      busy(false);
       apply(done.state);
       openDialog(el('h2', { textContent: 'Published' }), el('p', { textContent: done.message }), row(button('Close', () => dialog.close())));
     } catch (e) {
@@ -380,20 +389,20 @@ async function review(message = '') {
         // The server has a newer draft: load it and show its changes.
         try {
           await reload();
+          busy(false);
           if (describe(live, draft).length) return review(e.message);
           dialog.close();
           return toast(e.message);
         } catch (failed) { problem = failed; }
       }
       error.textContent = problem.message;
-      go.disabled = false;
-      go.textContent = 'Publish now';
+      busy(false);
     }
   }, 'primary');
   openDialog(el('h2', { textContent: 'Publish to the live site' }),
     ...changes.map((c) => el('div', { className: 'change' }, el('p', { textContent: c.text }),
       el('div', { className: 'thumbs' }, ...c.paths.slice(0, 16).map((p) => el('img', { src: api.thumb(p), alt: nameOf(p) }))))),
-    error, row(button('Discard all', discard), button('Keep editing', () => dialog.close()), go));
+    error, row(drop, keep, go));
 }
 
 function discard() {
@@ -406,12 +415,13 @@ function apply(state) {
   ({ live, draft, rev, canRestore } = state);
   undoStack.length = 0;
   selected.clear();
+  saver.reset();
   notice(state.notice);
   render();
 }
 async function reload() { apply(await api.load()); }
 
-$('undo').addEventListener('click', () => { draft = undoStack.pop(); render(); save(); });
+$('undo').addEventListener('click', () => { draft = undoStack.pop(); render(); saver.changed(); });
 $('review').addEventListener('click', () => review());
 $('restore').addEventListener('click', async () => {
   try {

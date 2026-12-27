@@ -30,6 +30,8 @@ import serve  # noqa: E402
 TRAILER = 'Photo-Organizer: publish'
 OFFLINE = 'GitHub cannot be reached; showing the last known version.'
 CARRIED = 'The site changed since your last edit. Your changes were carried over.'
+UNSURE = ('GitHub did not answer. It is not known whether this was published; '
+          'look at the site in a minute.')
 STALE = 'The draft was changed on another device.'
 PAGE_FILES = {
     'index.html': 'text/html; charset=utf-8',
@@ -37,9 +39,11 @@ PAGE_FILES = {
     'organizer.js': 'text/javascript; charset=utf-8',
     'changes.js': 'text/javascript; charset=utf-8',
     'api.js': 'text/javascript; charset=utf-8',
+    'save-queue.js': 'text/javascript; charset=utf-8',
     'Sortable.min.js': 'text/javascript; charset=utf-8',
 }
 MAX_BODY = 1_000_000
+MARKER = 'publishing'  # in the data folder while a publish changes the clone; holds the clone's path
 
 
 class Problem(Exception):
@@ -61,6 +65,12 @@ def run(args, cwd, input=None):
         lines = (r.stderr.strip() or r.stdout.strip() or f'{args[0]} failed').splitlines()
         raise Problem(502, lines[-1])
     return r.stdout
+
+
+def reset(site):
+    """Put the clone back to origin/main, as last fetched."""
+    run(['git', 'reset', '--hard', 'origin/main'], site)
+    run(['git', 'clean', '-fd', '--', 'travel'], site)
 
 
 # ---------- the draft ----------
@@ -163,6 +173,7 @@ class Store:
         self.lock = threading.Lock()
         self.data.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.file = self.data / 'draft.json'
+        self.marker = self.data / MARKER
         if self.file.exists():
             saved = json.loads(self.file.read_text('utf-8'))
             self.rev, self.base, self.draft = saved['rev'], saved['base'], saved['draft']
@@ -185,7 +196,7 @@ class Store:
             self._store(live, draft)
             return {'rev': self.rev}
 
-    def publish(self, rev, message):
+    def publish(self, rev, message, draft):
         with self.lock:
             notice = self._refresh()
             if notice == CARRIED:
@@ -193,20 +204,25 @@ class Store:
             if notice:
                 raise Problem(502, 'GitHub cannot be reached. Nothing was published.')
             self._need_rev(rev)
+            if draft != (self._live() if self.draft is None else self.draft):
+                raise Problem(409, STALE)
             if self.draft is None:
                 raise Problem(400, 'Nothing to publish')
             lines = [s.strip() for s in message.splitlines() if s.strip()] if isinstance(message, str) else []
             if not lines:
                 raise Problem(400, 'The list of changes is missing')
             text = self._preview()
+            self.marker.write_text(str(self.site), 'utf-8')
             try:
-                self._push(text, lines)
+                self._commit(text, lines)
+                self._push()
             except Exception as e:
                 if not isinstance(e, Problem):
                     traceback.print_exc()
-                self.git('reset', '--hard', 'origin/main')
-                self.git('clean', '-fd', '--', 'travel')
-                raise Problem(502, f'Nothing was published: {e}')
+                reset(self.site)
+                self.marker.unlink()
+                raise Problem(502, UNSURE if str(e) == UNSURE else f'Nothing was published: {e}')
+            self.marker.unlink()
             self._store(self._live(), None)
             return {'message': 'Live on rohansonecha.github.io in about a minute.', 'state': self._answer('')}
 
@@ -297,7 +313,7 @@ class Store:
         last = self.git('log', '-1', '--format=%H', '--grep', f'^{TRAILER}').strip()
         return last if last and self.git('show', f'{last}:locations.js') == self._text() else ''
 
-    def _push(self, text, lines):
+    def _commit(self, text, lines):
         (self.site / 'locations.js').write_bytes(text.encode('utf-8'))
         if self._live() != self.draft:
             raise Problem(500, 'the new locations.js does not match the draft')
@@ -306,7 +322,18 @@ class Store:
         listed = '\n'.join(f'- {s}' for s in lines)
         self.git('add', '-A', '--', 'locations.js', 'index.html', 'travel.html', 'travel')
         self.git('commit', '-F', '-', input=f'photos: {lines[0]}{more}\n\n{listed}\n\n{TRAILER}\n')
-        self.git('push', 'origin', 'HEAD:main')
+
+    def _push(self):
+        try:
+            self.git('push', 'origin', 'HEAD:main')
+        except Problem:
+            # The commit can be on GitHub all the same, for example after a timeout.
+            try:
+                self.git('fetch', 'origin', 'main')
+            except Problem:
+                raise Problem(502, UNSURE)
+            if self.git('rev-list', 'origin/main..HEAD'):
+                raise
 
 
 # ---------- HTTP ----------
@@ -328,6 +355,10 @@ class Handler(serve.Handler):
     def answer(self, handle):
         """Check the request, handle it, and turn an exception into a JSON error."""
         try:
+            # A page on another domain that resolves to this machine has its own name here.
+            host = re.sub(r':\d+$', '', self.headers.get('Host', '')).lower()
+            if host not in ('127.0.0.1', 'localhost') and not host.endswith('.ts.net'):
+                raise Problem(403, 'Unknown host')
             user = os.environ.get('ORGANIZER_USER')
             if user and self.headers.get('Tailscale-User-Login') != user:
                 raise Problem(403, 'This organizer belongs to another user.')
@@ -370,7 +401,7 @@ class Handler(serve.Handler):
         if action == ('PUT', '/organize/api/draft'):
             answer = self.store.save(body.get('rev'), body.get('draft'))
         elif action == ('POST', '/organize/api/publish'):
-            answer = self.store.publish(body.get('rev'), body.get('message'))
+            answer = self.store.publish(body.get('rev'), body.get('message'), body.get('draft'))
         elif action == ('POST', '/organize/api/restore'):
             answer = self.store.restore(body.get('rev'))
         else:
@@ -439,7 +470,21 @@ def check_site(site):
         stop('has commits that are not on origin/main')
 
 
+def recover(site, data):
+    """Reset the clone when the last server stopped in the middle of a publish."""
+    marker = Path(data) / MARKER
+    if not marker.exists() or marker.read_text('utf-8') != str(Path(site).resolve()):
+        return
+    try:
+        run(['git', 'fetch', 'origin', 'main'], site)
+    except Problem as e:
+        print(f'recover: {e}', file=sys.stderr)
+    reset(site)
+    marker.unlink()
+
+
 def make_server(site, data, port):
+    recover(site, data)
     check_site(site)
     store = Store(site, data)
     handler = type('SiteHandler', (Handler,), {'store': store, 'root': store.site})
