@@ -116,10 +116,11 @@ function preloadNeighbours() {
     }));
 }
 
-// Where a photo was taken ("New York, NY"), from its image folder
-// (images/<folder>/...); the pin's name if the folder has no entry.
+// Where a photo was taken ("New York, NY"): its own entry in the pin's places
+// ("<folder>/<file>"), else its image folder's, else the pin's name.
 function placeOf(loc, path) {
-  return loc.places?.[path.split('/')[1]] || loc.name;
+  const rel = path.replace(/^images\//, '');
+  return loc.places?.[rel] || loc.places?.[rel.split('/')[0]] || loc.name;
 }
 
 // Index of the first photo from an image folder, or 0 if the pin has none.

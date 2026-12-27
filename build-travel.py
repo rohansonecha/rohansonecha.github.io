@@ -96,7 +96,7 @@ def pages():
     ids = {pid for pid, _ in places()}
     for old, (pid, folder) in MOVED.items():
         if old in ids:
-            sys.exit(f'build-travel.py: {old!r} is in MOVED and is also a place in locations.js')
+            continue  # a place with that id exists again: its own page wins
         if pid not in ids:
             sys.exit(f'build-travel.py: MOVED sends {old!r} to {pid!r}, which is not a place')
         out[f'travel/{old}.html'] = redirect(pid, folder)
