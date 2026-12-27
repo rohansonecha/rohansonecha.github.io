@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="robots" content="noindex">
+  <title>Photo organizer</title>
+  <link rel="stylesheet" href="organizer.css">
+</head>
+<body>
+  <header class="top">
+    <div class="bar">
+      <h1>Photos</h1>
+      <p id="counts" role="status">Loading…</p>
+      <div class="bar-actions">
+        <button type="button" id="undo" disabled>Undo</button>
+        <button type="button" id="review" class="primary" disabled>No changes</button>
+      </div>
+    </div>
+    <div class="tools">
+      <div class="segments" role="group" aria-label="Show">
+        <button type="button" data-show="all" aria-pressed="true">All</button>
+        <button type="button" data-show="live" aria-pressed="false">On site</button>
+        <button type="button" data-show="hidden" aria-pressed="false">Hidden</button>
+      </div>
+      <button type="button" id="new-pin">+ Location</button>
+      <button type="button" id="restore" hidden>Undo last publish</button>
+      <a id="preview" href="/" target="_blank" rel="noopener">Preview site</a>
+    </div>
+    <p id="notice" hidden></p>
+  </header>
+  <div class="layout">
+    <nav id="nav" aria-label="Locations"></nav>
+    <main id="main"></main>
+  </div>
+
+  <div id="actions" class="actions" hidden>
+    <span id="selected"></span>
+    <button type="button" data-act="show">Show</button>
+    <button type="button" data-act="hide">Hide</button>
+    <button type="button" data-act="move">Move to…</button>
+    <button type="button" data-act="view">View</button>
+    <button type="button" data-act="clear" aria-label="Clear selection">Clear</button>
+  </div>
+  <div id="toast" role="status" hidden></div>
+  <dialog id="dialog"></dialog>
+
+  <script src="Sortable.min.js"></script>
+  <script type="module" src="organizer.js"></script>
+</body>
+</html>

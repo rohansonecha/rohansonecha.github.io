@@ -1,0 +1,429 @@
+import * as api from './api.js';
+import { describe } from './changes.js';
+
+const $ = (id) => document.getElementById(id);
+const main = $('main');
+const nav = $('nav');
+const dialog = $('dialog');
+
+let live = null;       // what is on main: { pins: [{ id, name, lat, lng, photos: [{ path, live, place }] }] }
+let draft = null;      // the same shape, with Rohan's edits
+let rev = 0;           // the server's revision of the draft
+let canRestore = false; // the last publish can be taken back
+let show = 'all';      // all | live | hidden
+const filters = {};    // pin id -> the only place shown
+const selected = new Set();
+const undoStack = [];
+let sortables = [];
+let dragging = false;
+
+// ---------- helpers ----------
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  for (const [k, v] of Object.entries(props)) if (k.startsWith('data-') || k.startsWith('aria-') || k === 'role') node.setAttribute(k, v);
+  node.append(...children);
+  return node;
+}
+const plural = (n) => `${n} photo${n === 1 ? '' : 's'}`;
+const pinById = (id) => draft.pins.find((p) => p.id === id);
+const placesOf = (pin) => [...new Set(pin.photos.map((p) => p.place))];
+const nameOf = (path) => path.split('/').pop().replace(/\.[^.]+$/, '').replace(/-+/g, ' ');
+const allPhotos = () => draft.pins.flatMap((p) => p.photos);
+const visible = (pin) => pin.photos.filter((ph) =>
+  (show === 'all' || ph.live === (show === 'live')) && (!filters[pin.id] || ph.place === filters[pin.id]));
+
+let toastTimer;
+function toast(text) {
+  $('toast').textContent = text;
+  $('toast').hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $('toast').hidden = true; }, 3500);
+}
+
+// ---------- saving ----------
+let saving = Promise.resolve();
+function save() {
+  const snapshot = structuredClone(draft);
+  saving = saving.then(async () => {
+    try {
+      ({ rev } = await api.save(rev, snapshot));
+    } catch (e) {
+      if (e.status === 409) { await reload(); toast('Changed on another device: this page now shows that version'); }
+      else notice(`Not saved: ${e.message}`);
+    }
+  });
+}
+function notice(text) {
+  $('notice').textContent = text || '';
+  $('notice').hidden = !text;
+}
+// Every edit goes through here: remember the old draft, change it, show it, save it.
+function edit(change, message) {
+  undoStack.push(structuredClone(draft));
+  change();
+  render();
+  save();
+  if (message) toast(message);
+}
+
+// ---------- edits ----------
+function setLive(paths, on) {
+  const set = new Set(paths);
+  edit(() => { for (const ph of allPhotos()) if (set.has(ph.path)) ph.live = on; },
+    `${plural(set.size)} ${on ? 'on the site' : 'hidden'}`);
+}
+
+// Move photos to a pin, in front of `before` (a path) or to the end. `place`
+// is the new label; without one a photo keeps its label inside its own pin, and
+// in another pin takes the label of the photo it lands next to.
+function move(paths, pinId, { before = null, place = null } = {}) {
+  const set = new Set(paths);
+  const target = pinById(pinId);
+  const from = new Map(draft.pins.flatMap((p) => p.photos.map((ph) => [ph.path, p.id])));
+  const crossed = paths.some((p) => from.get(p) !== pinId) || place;
+  let label = '';
+  edit(() => {
+    const photos = allPhotos().filter((ph) => set.has(ph.path));
+    for (const pin of draft.pins) pin.photos = pin.photos.filter((ph) => !set.has(ph.path));
+    let at = before ? target.photos.findIndex((ph) => ph.path === before) : -1;
+    if (at < 0) {
+      // the end of the place when one is given, else the end of the pin
+      const last = place ? target.photos.findLastIndex((ph) => ph.place === place) : -1;
+      at = last < 0 ? target.photos.length : last + 1;
+    }
+    const known = placesOf(target);
+    const neighbour = target.photos[at - 1] || target.photos[at];
+    for (const ph of photos) {
+      if (place) ph.place = place;
+      else if (from.get(ph.path) !== pinId && !known.includes(ph.place)) ph.place = neighbour?.place || target.name;
+      label = ph.place;
+    }
+    target.photos.splice(at, 0, ...photos);
+  });
+  if (crossed) toast(`${plural(set.size)} moved to ${label === target.name ? label : `${label}, ${target.name}`}`);
+}
+
+// ---------- drawing ----------
+function tile(ph) {
+  const node = el('div', { className: `tile${ph.live ? '' : ' off'}${selected.has(ph.path) ? ' sel' : ''}`, 'data-path': ph.path });
+  const toggle = el('button', { type: 'button', className: 'toggle', role: 'checkbox', 'aria-checked': String(ph.live), 'aria-label': `On the site: ${nameOf(ph.path)}` }, el('i'));
+  toggle.addEventListener('click', () => setLive([ph.path], !ph.live));
+  const open = el('button', { type: 'button', className: 'open', 'aria-pressed': String(selected.has(ph.path)), 'aria-label': `Select ${nameOf(ph.path)}` });
+  open.addEventListener('click', () => {
+    if (!selected.delete(ph.path)) selected.add(ph.path);
+    node.classList.toggle('sel');
+    open.setAttribute('aria-pressed', String(selected.has(ph.path)));
+    renderActions();
+  });
+  open.addEventListener('dblclick', () => viewPhoto(ph.path));
+  node.append(el('img', { src: api.thumb(ph.path), loading: 'lazy', alt: '' }), open, toggle,
+    el('div', { className: 'label', textContent: ph.place, title: nameOf(ph.path) }));
+  return node;
+}
+
+function renderNav() {
+  const scroll = nav.scrollLeft;
+  nav.replaceChildren(...draft.pins.flatMap((pin) => {
+    const places = placesOf(pin);
+    const item = (label, n, place) => {
+      const b = el('button', { type: 'button', className: place ? 'place' : '', 'data-pin': pin.id },
+        el('span', { textContent: label }), el('span', { textContent: n }));
+      if (place) b.dataset.place = place;
+      if (place && filters[pin.id] === place) b.classList.add('current');
+      b.addEventListener('click', () => {
+        if (place && filters[pin.id] !== place) filters[pin.id] = place; else delete filters[pin.id];
+        render();
+        document.getElementById(`pin-${pin.id}`).scrollIntoView();
+      });
+      return b;
+    };
+    const on = (list) => list.filter((p) => p.live).length;
+    return [item(pin.name, on(pin.photos)),
+      ...(places.length > 1 ? places.map((pl) => item(pl, on(pin.photos.filter((p) => p.place === pl)), pl)) : [])];
+  }));
+  nav.scrollLeft = scroll;
+}
+
+function section(pin) {
+  const photos = visible(pin);
+  const on = pin.photos.filter((p) => p.live).length;
+  const off = pin.photos.length - on;
+  const filter = filters[pin.id];
+  const head = el('div', { className: 'pin-head' },
+    el('h2', { textContent: pin.name }),
+    el('p', { textContent: on ? `${on} on site${off ? ` · ${off} hidden` : ''}` : 'Not on the globe: no photo is on the site' }));
+  if (filter) {
+    const clear = el('button', { type: 'button', textContent: `Only ${filter} ×` });
+    clear.addEventListener('click', () => { delete filters[pin.id]; render(); });
+    head.append(clear);
+  }
+  const every = photos.length > 0 && photos.every((p) => selected.has(p.path));
+  const pick = el('button', { type: 'button', textContent: every ? 'Select none' : 'Select all', disabled: !photos.length });
+  pick.addEventListener('click', () => {
+    for (const p of photos) if (every) selected.delete(p.path); else selected.add(p.path);
+    render();
+  });
+  const change = el('button', { type: 'button', textContent: 'Edit', 'aria-label': `Edit ${pin.name}` });
+  change.addEventListener('click', () => editPin(pin));
+  head.append(pick, change);
+  const grid = el('div', { className: `grid${photos.length ? '' : ' empty'}`, 'data-pin': pin.id }, ...photos.map(tile));
+  return el('section', { id: `pin-${pin.id}` }, head, grid);
+}
+
+function render() {
+  const y = window.scrollY;
+  const known = new Set(allPhotos().map((p) => p.path));
+  for (const p of selected) if (!known.has(p)) selected.delete(p);
+  for (const id of Object.keys(filters)) if (!pinById(id) || !placesOf(pinById(id)).includes(filters[id])) delete filters[id];
+  for (const s of sortables) s.destroy();
+  main.replaceChildren(...draft.pins.map(section));
+  sortables = [...main.querySelectorAll('.grid')].map(makeSortable);
+  renderNav();
+  renderActions();
+  const on = allPhotos().filter((p) => p.live).length;
+  $('counts').textContent = `${on} on site · ${allPhotos().length - on} hidden`;
+  const n = describe(live, draft).length;
+  $('review').textContent = n ? `Publish… (${n})` : 'No changes';
+  $('review').disabled = !n;
+  $('undo').disabled = !undoStack.length;
+  $('restore').hidden = !canRestore || n > 0;
+  window.scrollTo(0, y);
+}
+
+function renderActions() {
+  $('actions').hidden = !selected.size;
+  $('selected').textContent = selected.size;
+  $('selected').setAttribute('aria-label', `${plural(selected.size)} selected`);
+  $('actions').querySelector('[data-act="view"]').disabled = selected.size !== 1;
+}
+
+// ---------- drag and drop ----------
+let over = null; // the entry of the locations list under the pointer
+function trackPointer(e) {
+  const p = e.touches?.[0] || e;
+  const hit = document.elementsFromPoint(p.clientX, p.clientY).find((n) => n.closest?.('#nav [data-pin]'));
+  over?.classList.remove('over');
+  over = hit ? hit.closest('[data-pin]') : null;
+  over?.classList.add('over');
+}
+
+function makeSortable(grid) {
+  return new Sortable(grid, {
+    group: 'photos',
+    draggable: '.tile',
+    filter: '.toggle',
+    preventOnFilter: false,
+    animation: 120,
+    forceFallback: true,     // the same drag on a mouse and on a phone
+    fallbackOnBody: true,
+    fallbackTolerance: 5,    // a click that moves a little still selects
+    delay: 220,              // on touch: press and hold, so a swipe scrolls
+    delayOnTouchOnly: true,
+    touchStartThreshold: 6,
+    scrollSensitivity: 90,
+    scrollSpeed: 18,
+    onStart(e) {
+      dragging = true;
+      const n = selected.has(e.item.dataset.path) ? selected.size : 1;
+      if (n > 1) document.querySelector('.sortable-drag')?.setAttribute('data-n', n);
+      document.addEventListener('pointermove', trackPointer);
+      document.addEventListener('touchmove', trackPointer);
+    },
+    onEnd(e) {
+      document.removeEventListener('pointermove', trackPointer);
+      document.removeEventListener('touchmove', trackPointer);
+      setTimeout(() => { dragging = false; });
+      const path = e.item.dataset.path;
+      const paths = selected.has(path) ? [...selected] : [path];
+      const drop = over;
+      over?.classList.remove('over');
+      over = null;
+      if (drop) {
+        move(paths, drop.dataset.pin, { place: drop.dataset.place || null });
+      } else if (e.from !== e.to || e.oldDraggableIndex !== e.newDraggableIndex) {
+        let next = e.item.nextElementSibling;
+        while (next && paths.includes(next.dataset.path)) next = next.nextElementSibling;
+        let before = next?.dataset.path || null;
+        if (!before) before = afterLastVisible(e.item, paths);
+        move(paths, e.to.dataset.pin, { before, place: e.from !== e.to ? filters[e.to.dataset.pin] || null : null });
+      } else {
+        render();
+        return;
+      }
+      selected.clear();
+      render();
+    },
+  });
+}
+
+// Dropped last among the photos shown: with a filter on, that is right behind
+// the last one shown, not at the end of the pin.
+function afterLastVisible(item, paths) {
+  let prev = item.previousElementSibling;
+  while (prev && paths.includes(prev.dataset.path)) prev = prev.previousElementSibling;
+  if (!prev) return null;
+  const photos = draft.pins.find((p) => p.photos.some((ph) => ph.path === prev.dataset.path)).photos;
+  const rest = photos.slice(photos.findIndex((ph) => ph.path === prev.dataset.path) + 1);
+  return rest.find((ph) => !paths.includes(ph.path))?.path || null;
+}
+
+// The click that ends a drag must not select the photo.
+main.addEventListener('click', (e) => { if (dragging) { e.stopPropagation(); e.preventDefault(); } }, true);
+
+// ---------- dialogs ----------
+function openDialog(...children) {
+  dialog.className = '';
+  dialog.replaceChildren(...children);
+  if (!dialog.open) dialog.showModal();
+}
+const button = (text, onclick, className = '') => el('button', { type: 'button', textContent: text, onclick, className });
+const row = (...buttons) => el('div', { className: 'row' }, ...buttons);
+dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
+
+function viewPhoto(path) {
+  openDialog(el('img', { src: api.full(path), alt: nameOf(path) }), row(button('Close', () => dialog.close())));
+  dialog.className = 'photo';
+}
+
+function chooseTarget(paths) {
+  const go = (pinId, place) => { dialog.close(); selected.clear(); move(paths, pinId, { place }); };
+  const list = draft.pins.flatMap((pin) => {
+    const places = placesOf(pin);
+    const many = places.length > 1;
+    return [
+      many ? el('p', { className: 'change', textContent: pin.name }) : button(pin.name, () => go(pin.id, places[0] || pin.name), 'choice'),
+      ...(many ? places.map((pl) => button(pl, () => go(pin.id, pl), 'choice place')) : []),
+      button(`+ New place in ${pin.name}`, () => newPlace(pin, paths), 'choice place new'),
+    ];
+  });
+  openDialog(el('h2', { textContent: `Move ${plural(paths.length)} to` }), ...list,
+    button('+ New location', () => editPin(null, paths), 'choice new'), row(button('Cancel', () => dialog.close())));
+}
+
+// fields: [[id, label, value]]; submit gets the trimmed values and returns an error text or nothing.
+function form(title, fields, action, submit, ...extra) {
+  const error = el('p', { className: 'error', role: 'alert' });
+  const inputs = fields.map(([id, , value]) => el('input', { id, value, autocomplete: 'off' }));
+  const f = el('form', {}, ...fields.map(([, label], i) => el('label', { textContent: label }, inputs[i])), error,
+    row(...extra, button('Cancel', () => dialog.close()), el('button', { type: 'submit', textContent: action, className: 'primary' })));
+  f.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const problem = submit(...inputs.map((i) => i.value.trim().replace(/'/g, '’')));
+    if (problem) error.textContent = problem; else dialog.close();
+  });
+  openDialog(el('h2', { textContent: title }), f);
+  inputs[0].focus();
+}
+
+function newPlace(pin, paths) {
+  form(`New place in ${pin.name}`, [['place-name', 'Name shown under the photo', '']], 'Move here', (place) => {
+    if (!place) return 'Type a name';
+    selected.clear();
+    move(paths, pin.id, { place });
+  });
+}
+
+function slug(name) {
+  return name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+}
+
+// Edit a location, or make a new one (pin = null) and move `paths` into it.
+function editPin(pin, paths = []) {
+  const extra = [];
+  if (pin && !pin.photos.length && !live.pins.some((p) => p.id === pin.id)) {
+    extra.push(button('Remove', () => { dialog.close(); edit(() => { draft.pins = draft.pins.filter((p) => p !== pin); }); }));
+  }
+  form(pin ? `Edit ${pin.name}` : 'New location', [
+    ['pin-name', 'Name on the globe', pin?.name || ''],
+    ['pin-coords', 'Latitude, longitude (in Google Maps: press and hold, then copy)', pin ? `${pin.lat}, ${pin.lng}` : ''],
+  ], pin ? 'Save' : 'Create', (name, coords) => {
+    const m = coords.match(/^\(?\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)?$/);
+    if (!name) return 'Type a name';
+    if (!m || Math.abs(m[1]) > 90 || Math.abs(m[2]) > 180) return 'Coordinates look like 38.2975, -122.2869';
+    const [lat, lng] = [Number(m[1]), Number(m[2])];
+    if (pin) {
+      edit(() => {
+        for (const ph of pin.photos) if (ph.place === pin.name) ph.place = name;
+        Object.assign(pin, { name, lat, lng });
+      });
+      return;
+    }
+    const id = slug(name);
+    if (!id) return 'The name needs a letter from A to Z';
+    if (pinById(id)) return `There is already a location ${pinById(id).name}`;
+    edit(() => { draft.pins.push({ id, name, lat, lng, photos: [] }); });
+    if (paths.length) { selected.clear(); move(paths, id, { place: name }); }
+    requestAnimationFrame(() => document.getElementById(`pin-${id}`).scrollIntoView());
+  }, ...extra);
+}
+
+async function review() {
+  await saving;
+  const changes = describe(live, draft);
+  const error = el('p', { className: 'error', role: 'alert' });
+  const go = button('Publish now', async () => {
+    go.disabled = true;
+    go.textContent = 'Publishing…';
+    try {
+      const done = await api.publish(rev, changes.map((c) => c.text).join('\n'));
+      apply(done.state);
+      openDialog(el('h2', { textContent: 'Published' }), el('p', { textContent: done.message }), row(button('Close', () => dialog.close())));
+    } catch (e) {
+      error.textContent = e.message;
+      go.disabled = false;
+      go.textContent = 'Publish now';
+    }
+  }, 'primary');
+  openDialog(el('h2', { textContent: 'Publish to the live site' }),
+    ...changes.map((c) => el('div', { className: 'change' }, el('p', { textContent: c.text }),
+      el('div', { className: 'thumbs' }, ...c.paths.slice(0, 16).map((p) => el('img', { src: api.thumb(p), alt: nameOf(p) }))))),
+    error, row(button('Discard all', discard), button('Keep editing', () => dialog.close()), go));
+}
+
+function discard() {
+  dialog.close();
+  edit(() => { draft = structuredClone(live); }, 'All changes discarded. Undo brings them back.');
+}
+
+// ---------- start ----------
+function apply(state) {
+  ({ live, draft, rev, canRestore } = state);
+  undoStack.length = 0;
+  selected.clear();
+  notice(state.notice);
+  render();
+}
+async function reload() { apply(await api.load()); }
+
+$('undo').addEventListener('click', () => { draft = undoStack.pop(); render(); save(); });
+$('review').addEventListener('click', review);
+$('restore').addEventListener('click', async () => {
+  try {
+    apply(await api.restorePrevious(rev));
+    review();
+  } catch (e) { notice(e.message); }
+});
+new ResizeObserver(() => {
+  document.documentElement.style.setProperty('--top', `${document.querySelector('.top').offsetHeight}px`);
+}).observe(document.querySelector('.top'));
+$('new-pin').addEventListener('click', () => editPin(null));
+$('actions').addEventListener('click', (e) => {
+  const act = e.target.closest('[data-act]')?.dataset.act;
+  const paths = allPhotos().map((p) => p.path).filter((p) => selected.has(p));
+  if (act === 'show' || act === 'hide') { selected.clear(); setLive(paths, act === 'show'); }
+  if (act === 'move') chooseTarget(paths);
+  if (act === 'view') viewPhoto(paths[0]);
+  if (act === 'clear') { selected.clear(); render(); }
+});
+for (const b of document.querySelectorAll('[data-show]')) {
+  b.addEventListener('click', () => {
+    show = b.dataset.show;
+    for (const x of document.querySelectorAll('[data-show]')) x.setAttribute('aria-pressed', String(x === b));
+    render();
+  });
+}
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !dialog.open && selected.size) { selected.clear(); render(); }
+  if ((e.metaKey || e.ctrlKey) && e.key === 'z' && !dialog.open && undoStack.length) { e.preventDefault(); $('undo').click(); }
+});
+reload().catch((e) => { $('counts').textContent = ''; notice(e.message); });
