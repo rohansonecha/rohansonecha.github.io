@@ -232,7 +232,12 @@ function makeSortable(grid) {
     onEnd(e) {
       document.removeEventListener('pointermove', trackPointer);
       document.removeEventListener('touchmove', trackPointer);
-      setTimeout(() => { dragging = false; });
+      setTimeout(() => {
+        dragging = false;
+        // Sortable swallows the next click after a drag. render() has replaced the
+        // tiles, so the drag's own click may never come: use that up here.
+        document.dispatchEvent(new MouseEvent('click'));
+      });
       const path = e.item.dataset.path;
       const paths = selected.has(path) ? [...selected] : [path];
       const drop = over;
