@@ -342,6 +342,8 @@ function onSwipeMove(e) {
     drag.x0 += Math.sign(dx) * Math.min(Math.abs(dx), SLOP_PX);
     swallowClick = true;
     pressOnBackdrop = false;
+    // showSpare() may remove the touched photo: send the rest of the touch to the overlay.
+    if (e.type === 'pointermove') overlay.setPointerCapture(e.pointerId);
   }
   drag.dx = e.clientX - drag.x0;
   drag.samples.push({ t: e.timeStamp, x: e.clientX });
