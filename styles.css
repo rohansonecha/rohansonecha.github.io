@@ -144,10 +144,10 @@ header {
   flex: none;
 }
 
-.lightbox-prev,
-.lightbox-next,
 .lightbox-close {
   position: fixed;
+  top: 1.5rem;
+  right: 1.5rem;
   z-index: 1; /* above a sliding photo */
   background: none;
   border: none;
@@ -161,42 +161,15 @@ header {
   justify-content: center;
 }
 
-.lightbox-prev:hover:not(:disabled),
-.lightbox-next:hover:not(:disabled),
 .lightbox-close:hover {
   opacity: 1;
 }
 
-.lightbox-prev:focus-visible,
-.lightbox-next:focus-visible,
 .lightbox-close:focus-visible {
   opacity: 1;
   outline: 2px solid var(--fg);
   outline-offset: 2px;
   border-radius: 4px;
-}
-
-.lightbox-prev:disabled,
-.lightbox-next:disabled {
-  opacity: 0.12;
-  cursor: default;
-}
-
-.lightbox-prev {
-  left: 1.5rem;
-  top: 50%;
-  transform: translateY(-50%);
-}
-
-.lightbox-next {
-  right: 1.5rem;
-  top: 50%;
-  transform: translateY(-50%);
-}
-
-.lightbox-close {
-  top: 1.5rem;
-  right: 1.5rem;
 }
 
 .globe-page main {

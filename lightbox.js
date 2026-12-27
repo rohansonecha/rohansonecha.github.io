@@ -36,10 +36,6 @@ export function altFromPath(path) {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-function focusables() {
-  return [...overlay.querySelectorAll('button:not(:disabled)')];
-}
-
 // Resized WebP copies written by regen-variants.py (keep in sync with its SIZES).
 const VARIANT_SIZES = [1000, 2000];
 // Mirror the limits on the photo in styles.css:
@@ -191,7 +187,7 @@ export function close() {
 }
 
 // Changes index by dir (1 or -1) and runs show(). If that disables the focused
-// arrow, focus moves to the other arrow, or to Close.
+// button (screen readers focus the hidden ones), focus moves to the other, or to Close.
 function step(dir, show) {
   const [btn, other] = dir > 0 ? [nextBtn, prevBtn] : [prevBtn, nextBtn];
   const hadFocus = document.activeElement === btn;
@@ -450,14 +446,9 @@ function onWheel(e) {
 overlay.addEventListener('wheel', onWheel, { passive: false });
 
 function onKey(e) {
-  if (e.key === 'Tab') {
-    const items = focusables();
-    if (items.length === 0) return;
-    const first = items[0];
-    const last = items[items.length - 1];
-    const i = items.indexOf(document.activeElement);
-    if (e.shiftKey && (i <= 0)) { e.preventDefault(); last.focus(); }
-    else if (!e.shiftKey && (i === -1 || i === items.length - 1)) { e.preventDefault(); first.focus(); }
+  if (e.key === 'Tab') { // Close is the only control Tab can reach
+    e.preventDefault();
+    closeBtn.focus();
     return;
   }
   if (e.key === 'Escape') close();
