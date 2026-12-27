@@ -327,7 +327,7 @@ function onSwipeDown(e) {
   drag = null;
   if (!location || zoomed()) return;
   if (e.clientX < EDGE_PX || e.clientX > overlay.clientWidth - EDGE_PX) return;
-  drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, active: false, dx: 0, samples: [] };
+  drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, active: false, dx: 0, samples: [{ t: e.timeStamp, x: e.clientX }] };
 }
 
 function onSwipeMove(e) {
@@ -338,13 +338,15 @@ function onSwipeMove(e) {
     if (Math.hypot(dx, dy) < SLOP_PX) return;
     if (Math.abs(dx) <= Math.abs(dy)) { drag = null; return; }
     drag.active = true;
-    drag.x0 = e.clientX; // start from here, so the photo does not jump
+    // Leave out only the slop, so the photo does not jump and no other movement is lost.
+    drag.x0 += Math.sign(dx) * Math.min(Math.abs(dx), SLOP_PX);
     swallowClick = true;
     pressOnBackdrop = false;
   }
   drag.dx = e.clientX - drag.x0;
   drag.samples.push({ t: e.timeStamp, x: e.clientX });
-  while (e.timeStamp - drag.samples[0].t > FLICK_WINDOW_MS) drag.samples.shift();
+  // Always keep two samples: a busy page may deliver only a few moves.
+  while (drag.samples.length > 2 && e.timeStamp - drag.samples[0].t > FLICK_WINDOW_MS) drag.samples.shift();
   showSpare(-Math.sign(drag.dx));
   place(offset(drag.dx), false);
 }
@@ -357,11 +359,12 @@ function offset(dx) {
 function onSwipeUp(e) {
   touches.delete(e.pointerId);
   if (!drag || e.pointerId !== drag.id) return;
+  onSwipeMove(e); // the release can carry movement that no move event reported
+  if (!drag) return;
   const { active, dx, samples } = drag;
   drag = null;
   if (!active) return;
-  const recent = samples.filter((s) => e.timeStamp - s.t <= FLICK_WINDOW_MS);
-  const speed = recent.length ? (e.clientX - recent[0].x) / Math.max(1, e.timeStamp - recent[0].t) : 0;
+  const speed = (e.clientX - samples[0].x) / Math.max(1, e.timeStamp - samples[0].t);
   const toward = speed * Math.sign(dx); // > 0: still moving away from the centre
   const far = Math.abs(dx) >= overlay.clientWidth * COMMIT_FRACTION && toward > -FLICK_PX_PER_MS;
   const flick = Math.abs(dx) >= FLICK_MIN_PX && toward >= FLICK_PX_PER_MS;
