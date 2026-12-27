@@ -146,6 +146,14 @@ class StoreTest(Base):
             self.refused(400, self.edit, change)
         self.assertIsNone(self.store.draft)
 
+    def test_draft_without_a_live_pin_is_accepted_when_it_keeps_all_photos(self):
+        def drop_maine(d):
+            pin(d, 'india')['photos'] += pin(d, 'maine')['photos']
+            d['pins'].remove(pin(d, 'maine'))
+
+        _, draft = self.edit(drop_maine)
+        self.assertEqual(self.store.state()['draft'], draft)
+
     def test_bad_names_are_refused(self):
         for bad in ("O'ahu", 'a"b', 'a\\b', '<b>', 'a\nb', 'a\u2028b', '', '  ', 'x' * 81, None, 5):
             self.refused(400, self.edit, lambda d: d['pins'][0].update(name=bad))
@@ -226,6 +234,22 @@ class StoreTest(Base):
         state = self.store.state()
         self.assertFalse(state['canRestore'])
         self.refused(409, self.store.restore, state['rev'])
+
+    def test_edit_after_undoing_a_new_location(self):
+        def add_big_sur(d):
+            photo = pin(d, 'california')['photos'].pop()
+            d['pins'].append({'id': 'big-sur', 'name': 'Big Sur', 'lat': 36.27, 'lng': -121.8, 'photos': [photo]})
+
+        rev, _ = self.edit(add_big_sur)
+        rev = self.store.publish(rev, 'New location Big Sur')['state']['rev']
+        self.assertIn('travel/big-sur.html', git(self.bare, 'ls-tree', '-r', '--name-only', 'main'))
+        self.store.restore(rev)
+        rev, draft = self.edit(hide_first)
+        self.store.publish(rev, 'Remove location Big Sur')
+        self.assertEqual(model.draft_of(model.parse(self.on_main())), draft)
+        self.assertNotIn('big-sur', git(self.bare, 'ls-tree', '-r', '--name-only', 'main'))
+        subprocess.run([sys.executable, 'build-travel.py', '--check'], cwd=self.site, check=True)
+        self.assert_clean()
 
     def test_new_pin_with_an_old_id(self):
         self.assertIn('http-equiv="refresh"', self.on_main('travel/napa.html'))

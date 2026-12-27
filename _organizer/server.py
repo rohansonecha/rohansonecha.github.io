@@ -114,7 +114,7 @@ def carry(base, draft, live):
 
 
 def check(draft, live):
-    """Refuse a draft that would lose a photo or a location, or break locations.js."""
+    """Refuse a draft that would lose a photo or break locations.js."""
     def need(ok, text):
         if not ok:
             raise Problem(400, text)
@@ -151,8 +151,6 @@ def check(draft, live):
             need(ph['path'] not in paths, f'{ph["path"]} is there twice')
             paths.add(ph['path'])
             need_text(ph['place'], f'The place of {ph["path"]}')
-    for p in live['pins']:
-        need(p['id'] in ids, f'The location {p["name"]} is missing')
     lost = sorted(known - paths)
     need(not lost, f'The draft has lost {len(lost)} photos, such as {lost[0] if lost else ""}')
 

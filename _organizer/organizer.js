@@ -357,10 +357,11 @@ function editPin(pin, paths = []) {
   }, ...extra);
 }
 
-async function review() {
+// message: why the last try to publish needs another look.
+async function review(message = '') {
   await saving;
   const changes = describe(live, draft);
-  const error = el('p', { className: 'error', role: 'alert' });
+  const error = el('p', { className: 'error', role: 'alert', textContent: message });
   const go = button('Publish now', async () => {
     go.disabled = true;
     go.textContent = 'Publishing…';
@@ -369,7 +370,17 @@ async function review() {
       apply(done.state);
       openDialog(el('h2', { textContent: 'Published' }), el('p', { textContent: done.message }), row(button('Close', () => dialog.close())));
     } catch (e) {
-      error.textContent = e.message;
+      let problem = e;
+      if (e.status === 409) {
+        // The server has a newer draft: load it and show its changes.
+        try {
+          await reload();
+          if (describe(live, draft).length) return review(e.message);
+          dialog.close();
+          return toast(e.message);
+        } catch (failed) { problem = failed; }
+      }
+      error.textContent = problem.message;
       go.disabled = false;
       go.textContent = 'Publish now';
     }
@@ -396,7 +407,7 @@ function apply(state) {
 async function reload() { apply(await api.load()); }
 
 $('undo').addEventListener('click', () => { draft = undoStack.pop(); render(); save(); });
-$('review').addEventListener('click', review);
+$('review').addEventListener('click', () => review());
 $('restore').addEventListener('click', async () => {
   try {
     apply(await api.restorePrevious(rev));
