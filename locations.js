@@ -131,7 +131,7 @@ export const locations = [
       lah('old-house-bathtub-virgin-mary.jpg'),
       lah('seesaw.jpg'),
       lah('modern-house-old-fence-lah.jpg'),
-      lah('blurry-tree.jpg'),
+      // lah('blurry-tree.jpg'),
       // Palo Alto Baylands
       baylands('yellow-flowers-reflection.jpg'),
       // Los Altos Hills
