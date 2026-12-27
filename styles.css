@@ -86,9 +86,11 @@ header {
   position: fixed;
   inset: 0;
   background: var(--lightbox-bg);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: grid;
+  grid-template: 100% / 100%;
+  place-items: center;
+  overflow: hidden; /* a photo sliding out must not widen the page */
+  touch-action: pan-y pinch-zoom; /* horizontal drags are swipes (lightbox.js) */
   z-index: 100;
   opacity: 0;
   pointer-events: none;
@@ -100,6 +102,9 @@ header {
   pointer-events: auto;
 }
 
+/* Zoomed in with a pinch: one finger pans the page, swiping is off (lightbox.js). */
+.lightbox.zoomed { touch-action: auto; }
+
 .lightbox-content {
   margin: 0;
   display: flex;
@@ -108,7 +113,10 @@ header {
   gap: 1.25rem;
   max-width: 80vw;
   max-height: 88vh;
+  grid-area: 1 / 1;
 }
+
+.lightbox-content[hidden] { display: none; }
 
 .lightbox-image {
   max-width: 100%;
@@ -140,6 +148,7 @@ header {
 .lightbox-next,
 .lightbox-close {
   position: fixed;
+  z-index: 1; /* above a sliding photo */
   background: none;
   border: none;
   padding: 0.5rem;
