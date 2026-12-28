@@ -214,10 +214,12 @@ function draw() {
 // The buttons lie over the visible part of the neighbours, a little larger for fingers.
 function placeButtons() {
   const focused = document.activeElement;
-  hovered = 0;
   for (const [btn, dir] of NAV) {
     btn.hidden = !hasPhoto(target + dir);
-    if (btn.hidden) continue;
+    if (btn.hidden) {
+      if (hovered === dir) hovered = 0;
+      continue;
+    }
     const h = Math.max(88, sizeOf(photoAt(target + dir)).h * SMALL + 16);
     btn.style.width = `${Math.max(40, geo.peek + 8)}px`;
     btn.style.height = `${h}px`;
@@ -295,7 +297,7 @@ const MAX_AHEAD = 3; // photos: a held arrow key must not run far ahead of the s
 
 function step(dir) {
   if (drag?.active || !hasPhoto(target + dir) || Math.abs(target + dir - pos) > MAX_AHEAD) return;
-  resetWheel();
+  dropSwipe();
   goTo(target + dir);
 }
 
@@ -310,6 +312,7 @@ function show(loc, start) {
   for (const k of [...slides.keys()]) removeSlide(k);
   location = loc;
   pos = target = start;
+  hovered = 0;
   measure();
   draw();
   targetChanged();
@@ -353,6 +356,7 @@ export function close() {
 // --- Drag with a finger or the mouse ---
 // The photos follow the finger. The browser keeps vertical drags and pinches
 // (touch-action on .lightbox).
+const EDGE_PX = 24; // iPhones use a swipe that starts this near the left edge to go Back
 const SLOP_PX = 8; // movement before a press counts as a drag
 const COMMIT_PART = 0.18; // of the way to the next photo: a drag this long changes photo
 const FLICK_PX_PER_MS = 0.35; // a faster release changes photo at any distance
@@ -387,18 +391,21 @@ function onPointerDown(e) {
   if (touches.size > 1) { cancelDrag(); return; }
   drag = null;
   if (zoomed()) return;
+  if (e.pointerType === 'touch' && e.clientX < EDGE_PX) return; // a tap there still clicks
   drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, active: false, samples: [{ t: e.timeStamp, x: e.clientX }] };
 }
 
 function onPointerMove(e) {
   if (!drag || e.pointerId !== drag.id) return;
+  // No button is down: the release happened outside the window and was missed.
+  if (e.type === 'pointermove' && e.pointerType === 'mouse' && e.buttons === 0) { cancelDrag(); return; }
   if (!drag.active) {
     const dx = e.clientX - drag.x0;
     const dy = e.clientY - drag.y0;
     if (Math.hypot(dx, dy) < SLOP_PX) return;
     if (Math.abs(dx) <= Math.abs(dy)) { drag = null; return; }
     stopMove(); // catches a photo that is still moving
-    resetWheel();
+    dropSwipe();
     velocity = 0;
     // Leave out the slop, so the photo does not jump.
     Object.assign(drag, { active: true, x0: drag.x0 + Math.sign(dx) * SLOP_PX, from: pos, travel: travel() });
@@ -482,6 +489,12 @@ function resetWheel() {
   wheel = null;
 }
 
+// A key, click or drag takes over from an unfinished swipe. After a swipe that has moved
+// on, wheel stays: it marks the rest of the events as momentum to ignore.
+function dropSwipe() {
+  if (!wheel?.dir) resetWheel();
+}
+
 function endWheel() {
   const { base, sum, dir } = wheel;
   resetWheel();
@@ -500,11 +513,11 @@ function isNewPush(dx) {
 function onWheel(e) {
   if (!location || e.ctrlKey || zoomed()) return; // a trackpad pinch, or panning a zoomed page
   e.preventDefault(); // nothing scrolls here; stops the browser's swipe to go Back
-  if (drag?.active) return;
-  if (wheel) {
+  if (wheel) { // during a drag too, so momentum that outlasts the drag stays ignored
     clearTimeout(wheelTimer);
     wheelTimer = setTimeout(endWheel, WHEEL_QUIET_MS);
   }
+  if (drag?.active) return;
   if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
   const dx = e.deltaX * (e.deltaMode === 1 ? 16 : 1); // mode 1 counts lines
   if (wheel?.dir) {

@@ -127,6 +127,9 @@ header {
   will-change: transform, opacity;
 }
 
+/* A neighbour's caption is invisible: clicks go to the backdrop. */
+.lightbox-caption[aria-hidden="true"] { pointer-events: none; }
+
 .lightbox-nav {
   position: absolute;
   z-index: 3; /* above the photos */
