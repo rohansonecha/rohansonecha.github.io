@@ -38,6 +38,7 @@ PAGE_FILES = {
     'organizer.css': 'text/css; charset=utf-8',
     'organizer.js': 'text/javascript; charset=utf-8',
     'changes.js': 'text/javascript; charset=utf-8',
+    'order.js': 'text/javascript; charset=utf-8',
     'api.js': 'text/javascript; charset=utf-8',
     'save-queue.js': 'text/javascript; charset=utf-8',
     'Sortable.min.js': 'text/javascript; charset=utf-8',

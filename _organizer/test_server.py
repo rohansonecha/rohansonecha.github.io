@@ -102,7 +102,7 @@ class Base(unittest.TestCase):
 
 
 def hide_first(d):
-    pin(d, 'india')['photos'][0]['live'] = False
+    next(ph for ph in pin(d, 'india')['photos'] if ph['live'])['live'] = False
 
 
 def reverse_maine(d):
@@ -286,15 +286,17 @@ class StoreTest(Base):
         self.refused(502, self.publish, rev, 'x')
 
     def test_main_changed_carries_the_draft(self):
-        rev, _ = self.edit(lambda d: pin(d, 'maine')['photos'][0].update(live=False))
-        hidden = order(self.store.state()['draft'], 'maine')[0]
+        def flip_first(d):  # works whether or not the site hides that photo today
+            photo = pin(d, 'maine')['photos'][0]
+            photo['live'] = not photo['live']
+
+        rev, draft = self.edit(flip_first)
         self.change_main(reverse_maine)
         state = self.store.state()
         self.assertEqual((state['notice'], state['rev']), (server.CARRIED, rev + 1))
         self.assertEqual(order(state['draft'], 'maine'), order(state['live'], 'maine'))
-        self.assertEqual(order(state['draft'], 'maine')[-1], hidden)
-        self.assertEqual([ph['path'] for p in state['draft']['pins'] for ph in p['photos'] if not ph['live']
-                          and p['id'] == 'maine'], [hidden])
+        self.assertEqual(pin(state['draft'], 'maine')['photos'], pin(draft, 'maine')['photos'][::-1])
+        self.assertNotEqual(pin(state['draft'], 'maine')['photos'], pin(state['live'], 'maine')['photos'])
         self.assertEqual(self.store.state()['notice'], '')
 
     def test_publish_after_main_changed_asks_again(self):
