@@ -96,7 +96,7 @@ export const locations = [
     photos: [
       acadia('colors.jpg'),
       acadia('colors-4.jpg'),
-      acadia('colors-3.jpg'),
+      // acadia('colors-3.jpg'),
       // acadia('colors-2.jpg'),
     ],
   },
