@@ -44,16 +44,10 @@
         <path d="M8 8 L24 24 M24 8 L8 24" />
       </svg>
     </button>
-    <!-- Screen readers only: they take over swipes, and phones have no arrow keys. -->
-    <button class="lightbox-prev visually-hidden" tabindex="-1">Previous photo</button>
-    <button class="lightbox-next visually-hidden" tabindex="-1">Next photo</button>
-    <figure class="lightbox-content">
-      <img class="lightbox-image" alt="">
-      <figcaption class="lightbox-caption">
-        <span class="lightbox-title"></span>
-        <span class="lightbox-counter"></span>
-      </figcaption>
-    </figure>
+    <!-- Over the visible edges of the neighbouring photos, which lightbox.js adds. -->
+    <button class="lightbox-nav lightbox-prev" aria-label="Previous photo"></button>
+    <button class="lightbox-nav lightbox-next" aria-label="Next photo"></button>
+    <div class="lightbox-status visually-hidden" role="status"></div>
   </div>
   <script type="module" src="globe.js"></script>
   <script type="module" src="places.js"></script>
