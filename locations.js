@@ -212,7 +212,7 @@ export const locations = [
       hallstatt('alps-roofline.jpg'),
       // hallstatt('black-llama.jpg'),
       hallstatt('castle-across-the-lake.jpg'),
-      hallstatt('diving-board.jpg'),
+      // hallstatt('diving-board.jpg'),
       // hallstatt('ethan-rohan-top-of-mountain.jpg'),
       // hallstatt('rohan-top-of-mountain.jpg'),
       // hallstatt('tree-like-a-vine.jpg'),
