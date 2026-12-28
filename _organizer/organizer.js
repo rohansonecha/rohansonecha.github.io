@@ -1,5 +1,6 @@
 import * as api from './api.js';
 import { describe } from './changes.js';
+import { grouped, insert, settle } from './order.js';
 import { createSaver } from './save-queue.js';
 
 const $ = (id) => document.getElementById(id);
@@ -30,7 +31,8 @@ const pinById = (id) => draft.pins.find((p) => p.id === id);
 const placesOf = (pin) => [...new Set(pin.photos.map((p) => p.place))];
 const nameOf = (path) => path.split('/').pop().replace(/\.[^.]+$/, '').replace(/-+/g, ' ');
 const allPhotos = () => draft.pins.flatMap((p) => p.photos);
-const visible = (pin) => pin.photos.filter((ph) =>
+// The photos to show, in the order of the page: on the site first, then the hidden ones.
+const visible = (pin) => grouped(pin.photos).filter((ph) =>
   (show === 'all' || ph.live === (show === 'live')) && (!filters[pin.id] || ph.place === filters[pin.id]));
 
 let toastTimer;
@@ -55,9 +57,14 @@ function notice(text) {
   $('notice').hidden = !text;
 }
 // Every edit goes through here: remember the old draft, change it, show it, save it.
+// When change() returns false nothing changed: no undo step, nothing to save.
 function edit(change, message) {
   undoStack.push(structuredClone(draft));
-  change();
+  if (change() === false) {
+    undoStack.pop();
+    render();
+    return;
+  }
   render();
   saver.changed();
   if (message) toast(message);
@@ -70,41 +77,47 @@ function setLive(paths, on) {
     `${plural(set.size)} ${on ? 'on the site' : 'hidden'}`);
 }
 
-// Move photos to a pin, in front of `before` (a path) or to the end. `place`
-// is the new label; without one a photo keeps its label inside its own pin, and
-// in another pin takes the label of the photo it lands next to.
-function move(paths, pinId, { before = null, place = null } = {}) {
-  const set = new Set(paths);
+// Move photos to a pin: to `spots` (see insert in order.js), or behind the last one of
+// `place`, or to the end. Moving never hides or shows a photo. `place` is the new
+// label; without one a photo keeps its label inside its own pin, and in another
+// pin takes the label of the photo it lands next to.
+function move(paths, pinId, { spots = null, place = null } = {}) {
   const target = pinById(pinId);
-  const from = new Map(draft.pins.flatMap((p) => p.photos.map((ph) => [ph.path, p.id])));
-  const crossed = paths.some((p) => from.get(p) !== pinId) || place;
+  const inTarget = new Set(target.photos.map((ph) => ph.path));
+  const spotOf = (ph) => spots?.[ph.live ? 'live' : 'hidden'] || {};
+  // Dropped where no other photo of its group is shown: nothing to sort it by, it stays.
+  const stays = (ph) => spots && !place && inTarget.has(ph.path) && !spotOf(ph).prev && !spotOf(ph).next;
+  const chosen = new Set(paths);
+  const photos = allPhotos().filter((ph) => chosen.has(ph.path) && !stays(ph));
+  const moving = new Set(photos);
+  const crossed = photos.some((ph) => !inTarget.has(ph.path)) || place;
   let label = '';
   edit(() => {
-    const photos = allPhotos().filter((ph) => set.has(ph.path));
-    for (const pin of draft.pins) pin.photos = pin.photos.filter((ph) => !set.has(ph.path));
-    let at = before ? target.photos.findIndex((ph) => ph.path === before) : -1;
-    if (at < 0) {
-      // the end of the place when one is given, else the end of the pin
-      const last = place ? target.photos.findLastIndex((ph) => ph.place === place) : -1;
-      at = last < 0 ? target.photos.length : last + 1;
-    }
+    const before = JSON.stringify(draft);
+    const earlier = target.photos;
     const known = placesOf(target);
-    const neighbour = target.photos[at - 1] || target.photos[at];
+    for (const pin of draft.pins) pin.photos = pin.photos.filter((ph) => !moving.has(ph));
+    const list = insert(target.photos, photos, { spots: spots || {}, place });
     for (const ph of photos) {
+      const { prev, next } = spotOf(ph);
+      const neighbour = target.photos.find((o) => o.path === (prev || next)) || target.photos.at(-1);
       if (place) ph.place = place;
-      else if (from.get(ph.path) !== pinId && !known.includes(ph.place)) ph.place = neighbour?.place || target.name;
+      else if (!inTarget.has(ph.path) && !known.includes(ph.place)) ph.place = neighbour?.place || target.name;
       label = ph.place;
     }
-    target.photos.splice(at, 0, ...photos);
+    target.photos = settle(list, earlier, live.pins.find((p) => p.id === pinId)?.photos || []);
+    return JSON.stringify(draft) !== before;
   });
-  if (crossed) toast(`${plural(set.size)} moved to ${label === target.name ? label : `${label}, ${target.name}`}`);
+  if (crossed && photos.length) toast(`${plural(photos.length)} moved to ${label === target.name ? label : `${label}, ${target.name}`}`);
 }
 
 // ---------- drawing ----------
 function tile(ph) {
   const node = el('div', { className: `tile${ph.live ? '' : ' off'}${selected.has(ph.path) ? ' sel' : ''}`, 'data-path': ph.path });
   const toggle = el('button', { type: 'button', className: 'toggle', role: 'checkbox', 'aria-checked': String(ph.live), 'aria-label': `On the site: ${nameOf(ph.path)}` }, el('i'));
-  toggle.addEventListener('click', () => setLive([ph.path], !ph.live));
+  // The tile goes to the other group and the next one takes its place under the
+  // pointer: the second click of a double click must not change that one.
+  toggle.addEventListener('click', (e) => { if (e.detail < 2) setLive([ph.path], !ph.live); });
   const open = el('button', { type: 'button', className: 'open', 'aria-pressed': String(selected.has(ph.path)), 'aria-label': `Select ${nameOf(ph.path)}` });
   open.addEventListener('click', () => {
     if (!selected.delete(ph.path)) selected.add(ph.path);
@@ -243,11 +256,10 @@ function makeSortable(grid) {
       if (drop) {
         move(paths, drop.dataset.pin, { place: drop.dataset.place || null });
       } else if (e.from !== e.to || e.oldDraggableIndex !== e.newDraggableIndex) {
-        let next = e.item.nextElementSibling;
-        while (next && paths.includes(next.dataset.path)) next = next.nextElementSibling;
-        let before = next?.dataset.path || null;
-        if (!before) before = afterLastVisible(e.item, paths);
-        move(paths, e.to.dataset.pin, { before, place: e.from !== e.to ? filters[e.to.dataset.pin] || null : null });
+        const spots = spotsAt(e.item, paths);
+        move(paths, e.to.dataset.pin, { spots, place: e.from !== e.to ? filters[e.to.dataset.pin] || null : null });
+        const hidden = !draft.pins.some((p) => p.photos.some((ph) => ph.path === path && ph.live));
+        if (hidden && e.from === e.to && spots.live.next) toast('Still hidden: tick a photo to put it on the site');
       } else {
         render();
         return;
@@ -258,15 +270,14 @@ function makeSortable(grid) {
   });
 }
 
-// Dropped last among the photos shown: with a filter on, that is right behind
-// the last one shown, not at the end of the pin.
-function afterLastVisible(item, paths) {
-  let prev = item.previousElementSibling;
-  while (prev && paths.includes(prev.dataset.path)) prev = prev.previousElementSibling;
-  if (!prev) return null;
-  const photos = draft.pins.find((p) => p.photos.some((ph) => ph.path === prev.dataset.path)).photos;
-  const rest = photos.slice(photos.findIndex((ph) => ph.path === prev.dataset.path) + 1);
-  return rest.find((ph) => !paths.includes(ph.path))?.path || null;
+// Where a tile was dropped, for each group: the nearest photos shown before and
+// after it that do not move themselves.
+function spotsAt(item, paths) {
+  const tiles = [...item.parentElement.querySelectorAll('.tile')];
+  const at = tiles.indexOf(item);
+  const near = (list, live) => list.find((t) => !paths.includes(t.dataset.path) && !t.classList.contains('off') === live)?.dataset.path;
+  const spot = (live) => ({ prev: near(tiles.slice(0, at).reverse(), live), next: near(tiles.slice(at + 1), live) });
+  return { live: spot(true), hidden: spot(false) };
 }
 
 // The click that ends a drag must not select the photo.

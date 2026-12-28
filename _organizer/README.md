@@ -29,12 +29,13 @@ Open `/organize/` on the `https` address that `tailscale serve` prints, with por
 ## Files
 
 `server.py` is the server, `model.py` reads and writes `locations.js`, the rest is
-the page. `Sortable.min.js` is SortableJS (MIT). New photos are still added by
+the page. The page shows the photos on the site before the hidden ones;
+`locations.js` keeps them mixed, and `order.js` translates. `Sortable.min.js` is SortableJS (MIT). New photos are still added by
 hand: the file, its line in `locations.js`, then `./regen-manifest.sh`.
 
 ## Tests
 
 ```bash
 python3 -m unittest discover -s _organizer -p 'test_*.py'
-node --test _organizer/save-queue.test.mjs
+node --test _organizer/save-queue.test.mjs _organizer/order.test.mjs
 ```
