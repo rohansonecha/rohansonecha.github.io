@@ -86,11 +86,10 @@ header {
   position: fixed;
   inset: 0;
   background: var(--lightbox-bg);
-  display: grid;
-  grid-template: 100% / 100%;
-  place-items: center;
-  overflow: hidden; /* a photo sliding out must not widen the page */
-  touch-action: pan-y pinch-zoom; /* horizontal drags are swipes (lightbox.js) */
+  overflow: hidden; /* photos reach past both sides */
+  touch-action: pan-y pinch-zoom; /* horizontal drags move the photos (lightbox.js) */
+  user-select: none;
+  -webkit-user-select: none;
   z-index: 100;
   opacity: 0;
   pointer-events: none;
@@ -105,50 +104,52 @@ header {
 /* Zoomed in with a pinch: one finger pans the page, swiping is off (lightbox.js). */
 .lightbox.zoomed { touch-action: auto; }
 
-.lightbox-content {
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 1.25rem;
-  max-width: 80vw;
-  max-height: 88vh;
-  grid-area: 1 / 1;
-}
-
-.lightbox-content[hidden] { display: none; }
-
+/* lightbox.js sets the size and place of photos, captions and buttons. */
 .lightbox-image {
-  max-width: 100%;
-  max-height: 75vh;
-  object-fit: contain;
-  display: block;
+  position: absolute;
+  left: 50%;
+  top: 0;
+  background: var(--border); /* while it loads */
+  will-change: transform, opacity;
+  -webkit-user-drag: none;
 }
 
 .lightbox-caption {
-  display: flex;
-  align-items: center;
-  gap: 1.25rem;
-}
-
-.lightbox-title {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  text-align: center;
   font-size: 22px;
+  line-height: 26px;
   letter-spacing: var(--track-title);
+  will-change: transform, opacity;
 }
 
-.lightbox-counter {
-  font-size: 11px;
-  letter-spacing: var(--track-body);
-  color: var(--muted);
-  white-space: nowrap;
-  flex: none;
+.lightbox-nav {
+  position: absolute;
+  z-index: 3; /* above the photos */
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.lightbox-nav[hidden] { display: none; }
+.lightbox-prev { left: 0; }
+.lightbox-next { right: 0; }
+
+.lightbox-nav:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: -2px;
 }
 
 .lightbox-close {
   position: fixed;
   top: 1.5rem;
   right: 1.5rem;
-  z-index: 1; /* above a sliding photo */
+  z-index: 4; /* above the photos and buttons */
   background: none;
   border: none;
   padding: 0.5rem;
